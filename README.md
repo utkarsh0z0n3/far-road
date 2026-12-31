@@ -4,4 +4,6 @@ A calm, endless open-world driving game that runs in the browser. Every map is g
 
 Built with Three.js. All cars, textures, scenery and sounds are generated in code.
 
-To run it locally, serve this folder with any static web server and open `index.html`.
+`index.html` is the whole game in one file: open it in Chrome or Edge to play. The readable code is in `src/`, and `sh build.sh` rebuilds `index.html` from it.
+
+Three.js is MIT licensed, copyright the three.js authors.
