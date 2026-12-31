@@ -6,16 +6,16 @@ export const G = {
   uTime: { value: 0 }, uWet: { value: 0 }, uRain: { value: 0 }, uSnow: { value: 0 }, uTun: { value: 0 },
   uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) },
   uFogK: { value: new THREE.Vector4(0.0002, 0.004, 0, 1) },       // density, height falloff, base height, sun glow
-  uSky: { value: null }, uNoise: { value: null }, uOff: { value: new THREE.Vector2() }, uWind: { value: 1 }, uNight: { value: 0 }, uTunC: { value: 0 }, uLampC: { value: 0 }, uCube: { value: null }, uCubeOn: { value: 0 },
+  uSky: { value: null }, uNoise: { value: null }, uOff: { value: new THREE.Vector2() }, uWind: { value: 1 }, uGlowC: { value: new THREE.Color(0, 0, 0) }, uNight: { value: 0 }, uTunC: { value: 0 }, uLampC: { value: 0 }, uCube: { value: null }, uCubeOn: { value: 0 },
 };
 
 export const SKY_LIB = /* glsl */`
-uniform sampler2D uSky; uniform vec3 uSunDir, uSunCol; uniform vec4 uFogK;
+uniform sampler2D uSky; uniform vec3 uSunDir, uSunCol, uGlowC; uniform vec4 uFogK;
 vec2 skyUV(vec3 d){ float e=asin(clamp(d.y,-1.,1.))/1.5707963; return vec2(atan(d.z,d.x)*.15915494+.5,.5+.5*sign(e)*sqrt(abs(e))); }
 vec3 skyAt(vec3 d){ return textureLod(uSky,skyUV(d),0.).rgb; }
 vec3 airColor(vec3 d){
   vec3 h=normalize(vec3(d.x,max(d.y,0.)*.6+.035,d.z)); float s=max(dot(d,uSunDir),0.);
-  return skyAt(h)+uSunCol*(pow(s,10.)*.055+pow(s,60.)*.12)*uFogK.w;
+  return skyAt(h)+uSunCol*(pow(s,10.)*.055+pow(s,60.)*.12)*uFogK.w+uGlowC*(1.-.75*clamp(d.y*2.2,0.,1.));
 }
 float airAmount(vec3 cam,vec3 d,float L){
   float b=uFogK.y, k=d.y*b*L, base=exp(-clamp(cam.y-uFogK.z,-60.,900.)*b);

@@ -47,7 +47,7 @@ export class Car {
     const g = this.world.ground(this.x, this.z);
     Object.assign(this, { yaw: r.th, h: g.h + this.s.cg, vx: 0, vy: 0, vh: 0, w: 0, pitch: 0, roll: 0, wp: 0, wr: 0,
       gear: 1, rpm: this.s.idle, shift: 0, throttle: 0, brake: 0, steer: 0, steerIn: 0, ax: 0, ay: 0, ah: 0, hit: 0, slip: 0,
-      kind: 'road', air: 0, wet: this.wet || 0, reverse: false, comp: [0, 0, 0, 0], load: [0, 0, 0, 0], spin: [0, 0, 0, 0], d: lane, lock: 0 });
+      kind: 'road', air: 0, wet: this.wet || 0, reverse: false, comp: [0, 0, 0, 0], load: [0, 0, 0, 0], spin: [0, 0, 0, 0], d: lane, lock: 0, tank: 1, boosting: 0, hand: 0 });
     // Match the slope so the car does not drop or bounce when it appears.
     const c = Math.cos(this.yaw), n = Math.sin(this.yaw), gf = this.groundAt(2 * c, 2 * n), gb = this.groundAt(-2 * c, -2 * n);
     this.pitch = Math.atan((gf - gb) / 4);
@@ -142,9 +142,11 @@ export class Car {
     const FyR = -curveY(alR) * Math.sqrt(Math.max(0, capR * capR - FxR * FxR * (input.hand ? 1.4 : 0.8)));
 
     // ---- body motion on the ground plane
+    // Boost: an extra push for a few seconds, which then refills by itself
+    const push = input.boost && this.tank > 0.02 && !this.reverse && this.brake < 0.1 && touching > 1 && landShare < 0.9; this.boosting += clamp((push ? 1 : 0) - this.boosting, -dt * 4, dt * 5); this.tank = clamp(this.tank + (push ? -dt / 4.5 : input.boost ? 0 : dt / 9), 0, 1); this.hand += clamp((input.hand ? 1 : 0) - this.hand, -dt * 8, dt * 8);
     const cs = Math.cos(this.steer), sn = Math.sin(this.steer);
     const air = 0.6 * s.cda * this.vx * v, roll = (0.012 + landShare * 0.045 * s.drag + waterShare * 0.5) * (NF + NR) * clamp(this.vx * 2, -1, 1);
-    const fx = FxF * cs - FyF * sn + FxR - air - roll - s.mass * G * Math.sin(Math.atan(slopeF)) * (touching / 4);
+    const fx = FxF * cs - FyF * sn + FxR - air - roll - s.mass * G * Math.sin(Math.atan(slopeF)) * (touching / 4) + this.boosting * s.mass * 4.6 * (touching / 4);
     const fy = FxF * sn + FyF * cs + FyR - s.mass * G * Math.sin(Math.atan(slopeR)) * (touching / 4);
     const ax = fx / s.mass, ay = fy / s.mass;
     let aw = (this.a * (FyF * cs + FxF * sn) - this.b * FyR) / this.Iz;
