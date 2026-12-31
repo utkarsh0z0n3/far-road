@@ -1,26 +1,38 @@
 // Vehicle physics: four sprung wheels, tyre grip with load transfer, engine and automatic gearbox.
 // World axes: x forward along the journey, z right, h up. Yaw 0 looks along +x, positive yaw turns right.
 import { clamp, lerp, smooth } from './world.js';
+import { FLEET } from './fleet.js';
 
 const G = 9.81;
 
-export const CARS = {
-  road: { name: 'Marlow GT', label: 'Road car', mass: 1480, wb: 2.72, front: 0.5, track: 1.58, cg: 0.5, r: 0.335, half: 0.93,
-    torque: 330, idle: 800, red: 6600, gears: [3.6, 2.12, 1.45, 1.1, 0.87, 0.7], final: 3.55, up: 0.62, cda: 0.66, down: 0.15,
-    mu: 1.02, brake: 0.98, steer: 0.6, freq: 1.45, damp: 0.42, travel: 0.17, land: 0.5, drag: 1, split: 0, cyl: 4 },
-  super: { name: 'Vireo S', label: 'Supercar', mass: 1390, wb: 2.62, front: 0.43, track: 1.66, cg: 0.42, r: 0.345, half: 0.98,
-    torque: 640, idle: 950, red: 8400, gears: [3.1, 2.2, 1.65, 1.3, 1.05, 0.86, 0.72], final: 3.5, up: 0.68, cda: 0.68, down: 0.9,
-    mu: 1.25, brake: 1.2, steer: 0.55, freq: 1.95, damp: 0.5, travel: 0.11, land: 0.36, drag: 1.3, split: 0.3, cyl: 8 },
-  hyper: { name: 'Aurel One', label: 'Hypercar', mass: 1520, wb: 2.7, front: 0.44, track: 1.7, cg: 0.39, r: 0.355, half: 1.0,
-    torque: 1180, idle: 950, red: 8800, gears: [2.9, 2.05, 1.55, 1.22, 0.98, 0.8, 0.66], final: 3.1, up: 0.7, cda: 0.66, down: 1.9,
-    mu: 1.36, brake: 1.3, steer: 0.52, freq: 2.15, damp: 0.52, travel: 0.1, land: 0.34, drag: 1.4, split: 0.4, cyl: 12 },
-  offroad: { name: 'Tarn 4x4', label: 'Off-road', mass: 2050, wb: 2.85, front: 0.51, track: 1.68, cg: 0.78, r: 0.43, half: 1.0,
-    torque: 520, idle: 700, red: 5000, gears: [4.2, 2.5, 1.65, 1.2, 0.92, 0.74], final: 3.7, up: 0.6, cda: 1.1, down: 0,
-    mu: 0.92, brake: 0.9, steer: 0.62, freq: 1.3, damp: 0.38, travel: 0.32, land: 0.82, drag: 0.35, split: 0.5, cyl: 6 },
-  monster: { name: 'Boulder', label: 'Monster truck', mass: 4300, wb: 3.3, front: 0.5, track: 2.35, cg: 1.35, r: 0.84, half: 1.55,
-    torque: 1350, idle: 650, red: 5200, gears: [3.4, 2.1, 1.4, 1.0], final: 7.6, up: 0.62, cda: 5.5, down: 0,
-    mu: 0.88, brake: 0.8, steer: 0.55, freq: 1.0, damp: 0.34, travel: 0.6, land: 0.9, drag: 0.2, split: 0.5, cyl: 8 },
+// What each kind of car drives like. Sizes come from the Blender model.
+const KIND = {
+  road: { label: 'Road', mass: 1480, cg: 0.5, half: 0.93, torque: 330, idle: 800, red: 6600, gears: [3.6, 2.12, 1.45, 1.1, 0.87, 0.7], final: 3.55, up: 0.62, cda: 0.66, down: 0.15, mu: 1.02, brake: 0.98, steer: 0.6, freq: 1.45, damp: 0.42, travel: 0.17, land: 0.5, drag: 1, split: 0, cyl: 4 },
+  hatch: { label: 'Hot hatch', mass: 1240, cg: 0.5, half: 0.92, torque: 300, idle: 850, red: 7000, gears: [3.5, 2.1, 1.5, 1.14, 0.92, 0.76], final: 3.6, up: 0.64, cda: 0.7, down: 0.2, mu: 1.08, brake: 1.02, steer: 0.62, freq: 1.65, damp: 0.44, travel: 0.15, land: 0.52, drag: 1.1, split: 0.5, cyl: 4 },
+  suv: { label: 'SUV', mass: 2150, cg: 0.62, half: 0.97, torque: 560, idle: 700, red: 6000, gears: [3.9, 2.4, 1.6, 1.18, 0.9, 0.72], final: 3.5, up: 0.6, cda: 0.95, down: 0.1, mu: 0.98, brake: 0.95, steer: 0.58, freq: 1.5, damp: 0.44, travel: 0.22, land: 0.66, drag: 0.8, split: 0.5, cyl: 8 },
+  muscle: { label: 'Muscle', mass: 1720, cg: 0.5, half: 0.97, torque: 620, idle: 750, red: 6400, gears: [3.0, 1.95, 1.4, 1.06, 0.84, 0.68], final: 3.4, up: 0.64, cda: 0.78, down: 0.2, mu: 1.02, brake: 0.98, steer: 0.6, freq: 1.4, damp: 0.4, travel: 0.16, land: 0.46, drag: 1.2, split: 0, cyl: 8 },
+  classic: { label: 'Classic', mass: 1080, cg: 0.5, half: 0.82, torque: 230, idle: 800, red: 6600, gears: [3.3, 2.05, 1.42, 1.06, 0.85], final: 3.7, up: 0.64, cda: 0.62, down: 0, mu: 0.92, brake: 0.86, steer: 0.6, freq: 1.25, damp: 0.36, travel: 0.17, land: 0.52, drag: 1, split: 0, cyl: 6 },
+  super: { label: 'Supercar', mass: 1390, cg: 0.42, half: 0.98, torque: 640, idle: 950, red: 8400, gears: [3.1, 2.2, 1.65, 1.3, 1.05, 0.86, 0.72], final: 3.5, up: 0.68, cda: 0.68, down: 0.9, mu: 1.25, brake: 1.2, steer: 0.55, freq: 1.95, damp: 0.5, travel: 0.11, land: 0.36, drag: 1.3, split: 0.3, cyl: 8 },
+  hyper: { label: 'Hypercar', mass: 1520, cg: 0.39, half: 1.0, torque: 1180, idle: 950, red: 8800, gears: [2.9, 2.05, 1.55, 1.22, 0.98, 0.8, 0.66], final: 3.1, up: 0.7, cda: 0.66, down: 1.9, mu: 1.36, brake: 1.3, steer: 0.52, freq: 2.15, damp: 0.52, travel: 0.1, land: 0.34, drag: 1.4, split: 0.4, cyl: 12 },
+  track: { label: 'Track', mass: 1080, cg: 0.36, half: 1.0, torque: 720, idle: 1200, red: 9000, gears: [2.9, 2.1, 1.62, 1.3, 1.06, 0.9], final: 3.5, up: 0.74, cda: 0.9, down: 3.2, mu: 1.5, brake: 1.5, steer: 0.5, freq: 2.4, damp: 0.55, travel: 0.09, land: 0.3, drag: 1.6, split: 0, cyl: 8 },
+  offroad: { label: 'Off-road', mass: 2050, cg: 0.78, half: 1.0, torque: 520, idle: 700, red: 5000, gears: [4.2, 2.5, 1.65, 1.2, 0.92, 0.74], final: 3.7, up: 0.6, cda: 1.1, down: 0, mu: 0.92, brake: 0.9, steer: 0.62, freq: 1.3, damp: 0.38, travel: 0.32, land: 0.82, drag: 0.35, split: 0.5, cyl: 6 },
+  monster: { label: 'Monster truck', mass: 4300, cg: 1.35, half: 1.55, torque: 1350, idle: 650, red: 5200, gears: [3.4, 2.1, 1.4, 1.0], final: 7.6, up: 0.62, cda: 5.5, down: 0, mu: 0.88, brake: 0.8, steer: 0.55, freq: 1.0, damp: 0.34, travel: 0.6, land: 0.9, drag: 0.2, split: 0.5, cyl: 8 },
 };
+const EV = { ev: true, cyl: 2, idle: 0, red: 15000, gears: [4.2, 2.3], final: 2.6, up: 0.8 };
+// How each car differs from its family.
+const OWN = {
+  road2: { mass: 1690, torque: 430, cyl: 6, split: 0.4 }, road3: { mass: 1740, torque: 520, cyl: 8, split: 0.5 }, road4: { ...EV, mass: 1980, torque: 520, split: 0.5, cda: 0.52 }, road5: { mass: 1420, torque: 480, red: 7600, cyl: 6, mu: 1.14, brake: 1.12, freq: 1.75, travel: 0.13 },
+  hatch2: { mass: 1190, torque: 460, travel: 0.22, land: 0.72, drag: 0.7, mu: 1.12 }, hatch3: { ...EV, mass: 980, torque: 170, red: 12000, cda: 0.6, mu: 0.98 }, hatch4: { mass: 1390, torque: 390 }, hatch5: { mass: 940, torque: 210, red: 7400, mu: 1.0, freq: 1.4 },
+  suv2: { mass: 2080, torque: 640, mu: 1.04 }, suv3: { ...EV, mass: 2380, torque: 700, cda: 1.05, final: 3.4 }, suv4: { mass: 1520, torque: 320, cyl: 4 }, suv5: { mass: 2720, torque: 900, cyl: 12, freq: 1.15, mu: 0.95 },
+  muscle2: { mass: 1640, torque: 660, mu: 1.14, down: 0.6, freq: 1.8, brake: 1.12 }, muscle3: { mass: 1480, torque: 480, mu: 0.9, freq: 1.15, brake: 0.84 }, muscle4: { mass: 1780, torque: 560, land: 0.56 }, muscle5: { mass: 1700, torque: 880, mu: 1.1, down: 0.5 },
+  classic2: { mass: 1220, torque: 340, cyl: 6 }, classic3: { mass: 720, torque: 95, cyl: 2, red: 5600 }, classic4: { mass: 860, torque: 330, cyl: 8, red: 7800, mu: 1.02, freq: 1.7, cg: 0.42 }, classic5: { mass: 1750, torque: 380, cyl: 8, red: 4800, freq: 1.05, mu: 0.84 },
+  super2: { mass: 1560, torque: 720, cyl: 12, red: 8700, split: 0.35 }, super3: { mass: 1560, torque: 710, cyl: 12, red: 8900, mu: 1.18, freq: 1.75, split: 0 }, super4: { mass: 1390, torque: 560, cyl: 6, red: 9000, mu: 1.32, down: 1.8, brake: 1.3, split: 0 }, super5: { ...EV, mass: 1780, torque: 900, cda: 0.56, split: 0.5 },
+  hyper2: { mass: 1290, torque: 1050, cyl: 12, red: 9000, split: 0 }, hyper3: { mass: 1390, torque: 1260, cda: 0.5, down: 1.6, cyl: 8, split: 0.2, final: 2.9 }, hyper4: { mass: 1250, torque: 780, cyl: 12, red: 9200, down: 3, mu: 1.44, cda: 0.85, split: 0 }, hyper5: { ...EV, mass: 2050, torque: 1700, cda: 0.52, split: 0.5 },
+  track2: { mass: 1240, torque: 820, down: 2.6 }, track3: { mass: 1280, torque: 480, cyl: 6, down: 1.4, mu: 1.36, red: 8000 }, track4: { mass: 1260, torque: 660, down: 2.2, mu: 1.42 }, track5: { mass: 900, torque: 560, cda: 0.6, down: 2.8, cyl: 6 },
+  offroad2: { mass: 2180, torque: 560 }, offroad3: { mass: 1720, torque: 640, red: 6600, cyl: 6, freq: 1.45, travel: 0.36, cg: 0.66, mu: 1.0 }, offroad4: { mass: 1120, torque: 200, cyl: 4 }, offroad5: { mass: 2620, torque: 640 },
+  monster2: { torque: 1600 }, monster3: { mass: 3300, torque: 1200 }, monster4: { mass: 4700, torque: 1500 }, monster5: { mass: 4500, torque: 1450 },
+};
+export const CARS = {}; for (const [id, f] of Object.entries(FLEET)) CARS[id] = { ...KIND[f.type], ...OWN[id], ...f };
 export const CAR_IDS = Object.keys(CARS);
 
 // Front-left, front-right, rear-left, rear-right

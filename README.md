@@ -2,8 +2,10 @@
 
 A calm, endless open-world driving game that runs in the browser. Every map is generated from a number, and the land changes about every 10 km: mountains, forest, meadow, desert, canyon, autumn woods, coast, snow, modern city, village, plains, ocean road and highway.
 
-Built with Three.js. All cars, textures, scenery and sounds are generated in code.
+Fifty original cars in ten families, modelled in Blender with the scripts in `blender/`. No real brands or copies of real cars.
 
-`index.html` is the whole game in one file: open it in Chrome or Edge to play. The readable code is in `src/`, and `sh build.sh` rebuilds `index.html` from it.
+Built with Three.js. Textures, scenery and sounds are generated in code.
+
+`index.html` is the game and `cars/` holds the car models. It needs a web server, such as GitHub Pages, because the cars are fetched as you pick them. The readable code is in `src/`, and `sh build.sh` rebuilds `index.html` from it.
 
 Three.js is MIT licensed, copyright the three.js authors.

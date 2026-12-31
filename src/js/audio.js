@@ -1,6 +1,6 @@
 // All sound is synthesised, so there are no recordings to load or license.
 import { clamp, lerp } from './world.js';
-const VOICE = { road: [0.5, 1, 0.35, 900], super: [0.35, 1, 0.8, 1700], hyper: [0.25, 1, 1, 2300], offroad: [0.9, 0.8, 0.25, 620], monster: [1.2, 1, 0.5, 780] };
+const VOICE = { hatch: [0.4, 1, 0.55, 1200], suv: [0.8, 1, 0.35, 800], muscle: [1.3, 1, 0.5, 900], classic: [0.7, 1, 0.5, 1050], track: [0.3, 1, 1.1, 2600], ev: [0.05, 0.25, 0.9, 2600], road: [0.5, 1, 0.35, 900], super: [0.35, 1, 0.8, 1700], hyper: [0.25, 1, 1, 2300], offroad: [0.9, 0.8, 0.25, 620], monster: [1.2, 1, 0.5, 780] };
 export class Sound {
   constructor(ctx, out) {
     this.c = ctx; const g = (v, to) => { const n = ctx.createGain(); n.gain.value = v; if (to) n.connect(to); return n; }, f = (type, hz, q, to) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = hz; n.Q.value = q; n.connect(to); return n; };
@@ -18,7 +18,7 @@ export class Sound {
     let k = t + 0.4; for (let i = 0; i < 6; i++) { g.gain.linearRampToValueAtTime(power * (0.25 + Math.random() * 0.5) * (1 - i / 7), k); k += 0.3 + Math.random() * 0.45; } g.gain.linearRampToValueAtTime(0.0001, k + 1.4); s.connect(f); f.connect(g); g.connect(this.bus); s.start(t, Math.random() * 2); s.stop(k + 1.5);
   }
   update(car, o) {
-    const t = this.c.currentTime, s = (p, v, k = 0.06) => p.setTargetAtTime(v, t, k), S = car.s, [low, mid, hi, cut] = VOICE[car.id], fire = Math.max(12, car.rpm / 60 * S.cyl / 2), load = car.reverse ? car.brake : car.throttle, r = car.rpm / S.red, v = Math.abs(car.vx);
+    const t = this.c.currentTime, s = (p, v, k = 0.06) => p.setTargetAtTime(v, t, k), S = car.s, [low, mid, hi, cut] = VOICE[S.ev ? 'ev' : S.type], fire = Math.max(12, car.rpm / 60 * S.cyl / 2), load = car.reverse ? car.brake : car.throttle, r = car.rpm / S.red, v = Math.abs(car.vx);
     for (const q of this.osc) { s(q.o.frequency, fire * q.m, 0.03); s(q.v.gain, (q.m < 1 ? low * (1.1 - r * 0.5) : q.m < 2 ? mid : hi * (0.35 + r * 0.65)) * (q.m > 1 ? 0.5 : 1) * 0.2); }
     s(this.body.frequency, (cut * (0.45 + r * 1.3) + load * cut * 0.9) * (o.inside ? 0.62 : 1)); s(this.eng.gain, (0.1 + 0.17 * load + 0.1 * r) * (o.inside ? 0.72 : 1)); s(this.intake.gain, load * 0.22 * (0.3 + r)); s(this.inF.frequency, 300 + 900 * r); s(this.wob.frequency, fire / (S.cyl > 6 ? 4 : 2), 0.03); s(this.wg.gain, 0.035 * (1 - r) * low);
     const vv = clamp(v / 60, 0, 1.4), land = car.kind === 'road' ? 0 : 1; s(this.wind.gain, vv * vv * (o.inside ? 0.2 : 0.34)); s(this.windF.frequency, 260 + 620 * vv); s(this.tyre.gain, clamp(v / 40, 0, 1) * (0.26 + 0.2 * land) * (car.air > 0.05 ? 0 : 1)); s(this.tyreF.frequency, 160 + v * 5); s(this.grit.gain, clamp(v / 25, 0, 1) * (land * 0.13 + o.wet * 0.09)); s(this.rain.gain, o.rain * (o.inside ? 0.075 : 0.11) * (1 - o.tunnel)); s(this.sq.gain, land || o.wet > 0.4 ? 0 : clamp(car.slip * 1.1, 0, 0.2) * clamp(v / 8, 0, 1)); s(this.whoosh.gain, (car.boosting || 0) * (o.inside ? 0.09 : 0.15), 0.08); s(this.whF.frequency, 700 + 900 * clamp(v / 70, 0, 1)); s(this.thud.gain, car.hit * 0.9, 0.02); s(this.echo.gain, o.tunnel * 0.5, 0.2); s(this.master.gain, o.volume, 0.15);
