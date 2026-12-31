@@ -132,9 +132,9 @@ class CarBuild:
             f, v, r = L[:3]; z, y = s.zy('F', f, v); x = s.surf('F', z, y) - (L[3] if len(L) > 3 else .02) - r * .5; s.lampat = s.lampat or [x + .1, float(y), float(z)]
             s.add('lens', blob((x, y, z), (r * .55, r, r), 2)); s.add('chrome', (lambda q: (q[0][:, [2, 1, 0]] * [-1, 1, 1] + np.array([x + r * .1, y, z]), q[1][:, [2, 1, 0]] * [-1, 1, 1], q[2]))(lathe([(r * 1.02, -.012), (r * 1.18, -.012), (r * 1.18, .01), (r * 1.02, .01), (r * 1.02, -.012)], 28)))
         if g('split'):
-            L, gr, th = g('split'); x, z = s.outline(xF - L, xF - .06, gr); x = np.append(x, xF + gr * .9); z = np.append(z, 0); t = np.linspace(0, 1, len(x)); z[-7:-1] = z[-7:-1] ; o = np.concatenate([np.stack([x, z], 1), [[xF - L, 0]]]); o = o[np.concatenate([[True], np.linalg.norm(np.diff(o, axis=0), axis=1) > .004])]; s.add('gloss', plate(o, th, .005, 1, s.fb(xF - .25) - .012))
+            L, gr, th = g('split'); x, z = s.outline(xF - L, xF - .06, gr); x = np.append(x, xF + gr * .9); z = np.append(z, 0); t = np.linspace(0, 1, len(x)); z[-7:-1] = z[-7:-1] ; o = np.concatenate([np.stack([x, z], 1), [[xF - L, 0]]]); o = o[np.concatenate([[True], np.linalg.norm(np.diff(o, axis=0), axis=1) > .004])]; s.add('black', plate(o, th, .005, 1, s.fb(xF - .25) - .012))
         if g('skirt'):
-            gr, th = g('skirt'); x, z = s.outline(s.ax[1] + s.Ra + .02, s.ax[0] - s.Ra - .02, 0., 18); z = z + gr * np.sin(np.linspace(.25, np.pi - .5, 18)) ** .4; o = np.concatenate([np.stack([x, z], 1), np.stack([x[::-1], z[::-1] * 0 + z.min() - .22], 1)]); s.add('gloss' if not s.box else 'black', plate(o, th, .005, 1, s.fb(0) - .004))
+            gr, th = g('skirt'); x, z = s.outline(s.ax[1] + s.Ra + .02, s.ax[0] - s.Ra - .02, 0., 18); z = z + gr * np.sin(np.linspace(.25, np.pi - .5, 18)) ** .4; o = np.concatenate([np.stack([x, z], 1), np.stack([x[::-1], z[::-1] * 0 + z.min() - .22], 1)]); s.add('black', plate(o, th, .005, 1, s.fb(0) - .004))
         if g('diff'):
             n, dx, dh, w = g('diff'); y = s.fb(xR + .5); 
             ramp = np.array([[xR + .85, y + .004], [xR + .45, y + dh * .34], [xR + .16, y + dh * .72], [xR + dx + .03, y + dh * .9]]); V = np.array([[q[0], q[1], zz] for q in ramp for zz in (0., w + .06)]); N = np.tile([-.35, -.93, 0.], (8, 1)); s.add('black', (V, N, facing(V, N, tris(grid(4, 2)))))

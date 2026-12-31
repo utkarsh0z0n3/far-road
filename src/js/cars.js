@@ -15,6 +15,7 @@ function curve(pts) {
 /** Read a car file made in Blender: a short description, then positions, normals and triangles for each material. */
 const shelf = new Map();
 export function loadCar(id) {
+  if (shelf.has(id)) { const c = shelf.get(id); shelf.delete(id); shelf.set(id, c); }      // most recently used goes to the end
   if (!shelf.has(id)) shelf.set(id, (async () => {
     const r = await fetch((window.CARS_AT || 'cars/') + CARS[id].file); if (!r.ok) throw new Error('car file ' + r.status); let raw = await r.arrayBuffer(); const h = new Uint8Array(raw, 0, 2); if (h[0] === 31 && h[1] === 139) raw = await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
     const n = new DataView(raw).getUint32(0, true), info = JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 4, n))); let o = 4 + n; const geo = {};
@@ -27,6 +28,8 @@ export function loadCar(id) {
   })().catch(e => { shelf.delete(id); throw e; })); return shelf.get(id);
 }
 
+/** Forget car models that have not been used for a while, so trying many cars does not fill the graphics memory. */
+export function clearShelf(keep, most = 6) { for (const [id, c] of [...shelf]) { if (shelf.size <= most) return; if (keep.has(id)) continue; shelf.delete(id); c.then(d => Object.values(d.geo).forEach(g => g.dispose())).catch(() => {}); } }
 /** Honeycomb grille pattern. */
 let hexMap = null; function hexTex() {
   if (hexMap) return hexMap; const c = document.createElement('canvas'); c.width = 128; c.height = 222; const x = c.getContext('2d'); x.fillStyle = '#020203'; x.fillRect(0, 0, 128, 222); const hex = (cx, cy) => { x.beginPath(); for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + Math.PI / 6; x.lineTo(cx + Math.cos(a) * 37, cy + Math.sin(a) * 37); } x.closePath(); x.lineWidth = 11; x.strokeStyle = '#1d1f21'; x.stroke(); x.lineWidth = 4; x.strokeStyle = '#4a4e52'; x.stroke(); };
@@ -64,7 +67,7 @@ export class CarModel {
   cockpit() {
     const p = this.p, [ex, ey, ez0] = p.eye, ez = Math.abs(ez0) * this.seat, sd = this.seat, cx = p.cowl, dy = ey - (p.box ? 0.33 : 0.255), dx = ex + 0.66, W = p.gw * 0.93; this.eye = new V3(ex, ey, ez); this.hoodEye = new V3(cx + 0.12, this.fdeck(cx + 0.1) + (p.box ? 0.2 : 0.16), 0);
     // Dashboard as a rounded shelf sweeping up to the glass
-    const sh = new THREE.Shape(); const far = cx + 0.05, fy = this.fdeck(far) - 0.006, Wd = Math.min(this.fwid(ex) * 0.985 - 0.05, p.gw - (p.box ? 0 : 0.02)); sh.moveTo(dx - 0.02, dy - 0.42); sh.lineTo(dx - 0.05, dy - 0.2); sh.quadraticCurveTo(dx - 0.09, dy - 0.06, dx - 0.04, dy - 0.015); sh.quadraticCurveTo(dx, dy + 0.012, dx + 0.08, dy + 0.006); sh.lineTo(far - 0.3, lerp(dy, fy, 0.55)); sh.lineTo(far, fy); sh.lineTo(far, dy - 0.42); const dash = new THREE.ExtrudeGeometry(sh, { depth: W * 2, bevelEnabled: false, curveSegments: 10 }).translate(0, 0, -W); this.add('cabin', dash); this.box('gap', 0.02, this.fdeck(far) - this.fbot(far) - 0.03, this.fwid(far) * 1.9, far + 0.01, (this.fdeck(far) + this.fbot(far)) / 2 - 0.02, 0); this.box('cabin', far - ex - 0.3, 0.02, Wd * 2, (far + ex + 0.3) / 2, dy - 0.3, 0);
+    const sh = new THREE.Shape(); const far = cx + 0.05, fy = this.fdeck(far) - 0.006, Wd = Math.min(this.fwid(ex) * 0.985 - 0.05, p.gw - (p.box ? 0 : 0.02)); sh.moveTo(dx - 0.02, dy - 0.42); sh.lineTo(dx - 0.05, dy - 0.2); sh.quadraticCurveTo(dx - 0.09, dy - 0.06, dx - 0.04, dy - 0.015); sh.quadraticCurveTo(dx, dy + 0.012, dx + 0.08, dy + 0.006); sh.lineTo(far - 0.3, lerp(dy, fy, 0.55)); sh.lineTo(far, fy); sh.lineTo(far - 0.02, fy - 0.12); sh.lineTo(dx + 0.12, dy - 0.42); const dash = new THREE.ExtrudeGeometry(sh, { depth: W * 2, bevelEnabled: false, curveSegments: 10 }).translate(0, 0, -W); this.add('cabin', dash); this.box('gap', 0.02, this.fdeck(far) - this.fbot(far) - 0.03, 2 * Math.min(p.gw * 0.9, this.data.info.wz[0] - 0.26), far + 0.01, (this.fdeck(far) + this.fbot(far)) / 2 - 0.02, 0); this.box('cabin', far - ex - 0.3, 0.02, Wd * 2, (far + ex + 0.3) / 2, dy - 0.3, 0);
     this.box('stitch', 0.02, 0.055, W * 1.9, dx - 0.062, dy - 0.115, 0); this.box('trim', 0.012, 0.004, W * 1.9, dx - 0.074, dy - 0.085, 0); for (const z of [-W * 0.86, -0.13, 0.13, W * 0.86]) { this.box('gap', 0.02, 0.05, 0.14, dx - 0.072, dy - 0.05, z); for (let i = 0; i < 3; i++) this.box('trim', 0.012, 0.004, 0.13, dx - 0.08, dy - 0.066 + i * 0.016, z); }
     // Instrument hood and dials
     const hood = new THREE.CylinderGeometry(0.2, 0.2, 0.2, 28, 1, true, -Math.PI * 0.42, Math.PI * 0.84); hood.scale(0.72, 1, 1); hood.rotateZ(Math.PI / 2); hood.rotateX(0); const hg = new THREE.TorusGeometry(0.2, 0.011, 8, 30, Math.PI); hg.scale(1, 0.62, 1); hg.rotateY(Math.PI / 2); this.add('cabin', hg.translate(dx - 0.11, dy - 0.015, ez)); const cap = new THREE.CylinderGeometry(0.2, 0.2, 0.17, 30, 1, true, 0, Math.PI); cap.rotateZ(Math.PI / 2); cap.scale(1, 0.62, 1); this.add('cabin', cap.translate(dx - 0.03, dy - 0.015, ez));
