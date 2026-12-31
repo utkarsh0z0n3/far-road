@@ -42,7 +42,7 @@ export class Car {
   }
 
   placeOnRoad(x, lane = 1.9) {
-    const r = this.world.road(x);
+    const r = this.world.road(x); lane += Math.sign(lane) * (r.e || 0);
     this.x = x - Math.sin(r.th) * lane; this.z = r.z + Math.cos(r.th) * lane;
     const g = this.world.ground(this.x, this.z);
     Object.assign(this, { yaw: r.th, h: g.h + this.s.cg, vx: 0, vy: 0, vh: 0, w: 0, pitch: 0, roll: 0, wp: 0, wr: 0,
@@ -183,10 +183,12 @@ export class Car {
   /** Guardrails and tunnel walls: slide along them instead of stopping dead. */
   barriers(dt) {
     const w = this.world, s = this.s, r = w.road(this.x), d = (this.z - r.z) * r.cos, sg = d < 0 ? -1 : 1, ad = Math.abs(d);
-    if (ad > 9) return;
+    const e = r.e || 0; if (ad > 9 + e) return;
     const rel = this.yaw - r.th, reach = s.half * Math.abs(Math.cos(rel)) + s.wb * 0.72 * Math.abs(Math.sin(rel));
     let edge = 0;
-    if (w.isTunnel(this.x)) edge = 5.45; else if (w.railAt(this.x, sg) && this.h - s.cg < r.h + 1.1) edge = 5.0;
+    if (w.isTunnel(this.x)) edge = 5.45 + e; else if (w.railAt(this.x, sg) && this.h - s.cg < r.h + 1.1) edge = 5.0 + e;
+    // The concrete divider between the two directions on wide roads
+    if (e > 4.1 && ad - reach < 0.32 && this.h - s.cg < r.h + 0.7) { const push = Math.min(0.32 - ad + reach, 6 * dt + 0.02); this.x -= Math.sin(r.th) * sg * push; this.z += Math.cos(r.th) * sg * push; this.collide(-Math.sin(r.th) * sg, Math.cos(r.th) * sg, 0.12); this.w += clamp(-rel, -0.4, 0.4) * dt * 14; return; }
     if (!edge) return;
     const over = ad + reach - edge; if (over <= 0 || ad > edge + 0.4) return;
     const push = Math.min(over, 6 * dt + 0.02);
@@ -218,7 +220,7 @@ export class Car {
 /** Simple driver used for autopilot and testing: aims at a point ahead and slows for corners. */
 export function autopilot(car, lane = 1.9, cruise = 25) {
   const w = car.world, v = Math.max(car.vx, 0), look = 7 + v * 0.62, r = w.road(car.x + look * Math.cos(car.yaw));
-  const tx = r.x - Math.sin(r.th) * lane, tz = r.z + Math.cos(r.th) * lane;
+  lane += Math.sign(lane) * (r.e || 0); const tx = r.x - Math.sin(r.th) * lane, tz = r.z + Math.cos(r.th) * lane;
   let e = Math.atan2(tz - car.z, tx - car.x) - car.yaw; e = Math.atan2(Math.sin(e), Math.cos(e));
   const s = car.s, want = Math.atan(2 * s.wb * Math.sin(e) / look);
   const grip = s.mu * lerp(1, 0.74, car.wet), maxA = Math.min(s.steer, Math.atan(s.wb * grip * G * 0.92 / Math.max(v * v, 1)) + 0.035);

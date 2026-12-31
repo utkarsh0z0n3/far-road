@@ -16,6 +16,16 @@ export const BIOMES = {
   coast:    { hill: 60, peak: 70, far: 120, rough: 6, lake: 0.95, cut: 10, curve: 1, trees: 0.3, tunnels: 0.25, bridges: 0.4, sand: 0.1, snow: 0, dry: 0.3, red: 0, grass: 1 },
   snow:     { hill: 95, peak: 460, far: 1400, rough: 8, lake: 0.1, cut: 8, curve: 0.9, trees: 0.65, tunnels: 0.36, bridges: 0.3, sand: 0, snow: 1, dry: 0.3, red: 0, grass: 0.25 },
 };
+// Settled lands. base and level set how high and how hilly the road runs; wide opens it to four lanes; sea floods both sides; urban and house bring buildings.
+Object.assign(BIOMES, {
+  city:    { hill: 3, peak: 0, far: 420, rough: 0.7, lake: -3, cut: 0, curve: 0.34, trees: 0.03, tunnels: 0.4, bridges: 0.25, sand: 0, snow: 0, dry: 0.1, red: 0, grass: 0.25, level: 0.18, base: 40, wide: 1, urban: 1 },
+  village: { hill: 13, peak: 60, far: 900, rough: 2, lake: 0.05, cut: 0.6, curve: 0.62, trees: 0.28, tunnels: 0, bridges: 0.3, sand: 0, snow: 0, dry: 0.2, red: 0, grass: 1.2, level: 0.35, base: 42, house: 1 },
+  plains:  { hill: 3, peak: 6, far: 260, rough: 1.2, lake: -3, cut: 0, curve: 0.13, trees: 0.05, tunnels: 0, bridges: 0.15, sand: 0, snow: 0, dry: 0.7, red: 0, grass: 1.3, level: 0.16, base: 38 },
+  ocean:   { hill: 6, peak: 0, far: 0, rough: 1.5, lake: 1, cut: 0, curve: 0.75, trees: 0.7, tunnels: 0, bridges: 0.75, sand: 0.9, snow: 0, dry: 0.2, red: 0, grass: 0.4, level: 0.07, base: 8.5, sea: 1 },
+  highway: { hill: 30, peak: 110, far: 560, rough: 4.5, lake: 0.05, cut: 5, curve: 0.36, trees: 0.6, tunnels: 0.4, bridges: 0.4, sand: 0, snow: 0, dry: 0.35, red: 0, grass: 1, level: 0.6, base: 46, wide: 1 },
+});
+for (const b of Object.values(BIOMES)) for (const [k, v] of Object.entries({ level: 1, base: 48, wide: 0, urban: 0, house: 0, sea: 0 })) if (b[k] === undefined) b[k] = v;
+export const EXTRA = 4.2;            // metres added to each side of the road where it is wide
 export const BIOME_IDS = Object.keys(BIOMES);
 const FIELDS = Object.keys(BIOMES.mountain);
 export const BIOME_LEN = 10000;      // metres of each land in a journey
@@ -135,7 +145,7 @@ export class World {
     this.grow(this.back, -i, -1); return this.back[-i];
   }
   roadHeight(x) {
-    return 48 + 37 * this.n1(x / 1900, 11) + 3.2 * this.n1(x / 270, 12);
+    const b = this.land(x); return b.base + b.level * (37 * this.n1(x / 1900, 11) + 3.2 * this.n1(x / 270, 12));
   }
   /** Road at x: z sideways position, s distance along it, th heading, k curvature (+ = right), h height, bank. */
   road(x) {
@@ -144,7 +154,7 @@ export class World {
     const z = (2 * f3 - 3 * f2 + 1) * a[0] + (f3 - 2 * f2 + f) * Math.tan(a[2]) + (3 * f2 - 2 * f3) * b[0] + (f3 - f2) * Math.tan(b[2]);
     const th = lerp(a[2], b[2], f);
     const k = (this.heading(x + 3) - this.heading(x - 3)) / 6 * Math.cos(th);
-    return { x, z, s: lerp(a[1], b[1], f), th, k, h: this.roadHeight(x), bank: clamp(k * 9, -0.07, 0.07), cos: Math.cos(th) };
+    return { x, z, s: lerp(a[1], b[1], f), th, k, h: this.roadHeight(x), bank: clamp(k * 9, -0.07, 0.07), cos: Math.cos(th), e: this.land(x).wide * EXTRA };
   }
   /** Height of the asphalt at signed distance d from the centre. */
   roadSurface(r, d) { return r.h - r.bank * d - 0.012 * Math.abs(d); }
@@ -153,8 +163,8 @@ export class World {
   /** Land height. lat is the sideways offset from the road centre at the same x. */
   height(x, lat, r = this.road(x)) {
     const d = lat * r.cos, ad = Math.abs(d), sg = d < 0 ? -1 : 1, z = r.z + lat;
-    const a = Math.max(0, ad - 7.6);
-    const flat = r.h - r.bank * clamp(d, -8, 8) - 0.16 - 0.03 * smooth(0, 5, ad);
+    const a = Math.max(0, ad - 7.6 - r.e);
+    const flat = r.h - r.bank * clamp(d, -8 - r.e, 8 + r.e) - 0.16 - 0.03 * smooth(0, 5, ad);
     if (r.f === undefined) this.rowInfo(r); const B = r.B;
     if (a === 0 && !r.f) return flat;
 
@@ -170,6 +180,9 @@ export class World {
       if (near > 0) h += this.ridged(x / 880, z / 880, 60, 5) * B.peak * near;
       if (a > 1500) h += Math.pow(this.ridged(x / 4100, z / 4100, 70, 4), 1.35) * B.far * smooth(1500, 5200, a);
     }
+    if (B.sea > 0) {                    // open water on both sides, with a strip of beach and a few low islands
+      const isle = smooth(0.12, 0.5, this.fbm(x / 330, z / 330, 90, 3)) * smooth(70, 170, a) * 26; h = lerp(h, flat - (flat + 6.5) * smooth(3, 44 + 16 * bump, a) + isle + 0.5 * this.fbm(x / 40, z / 40, 95, 2) * smooth(0, 12, a), smooth(0, 1, B.sea));
+    }
     if (B.red > 0.3 && a > 6) {         // canyon walls step up in layers
       const v = (h - r.h) / 15, i = Math.floor(v); h = lerp(h, r.h + (i + smooth(0.45, 0.95, v - i)) * 15, smooth(0.3, 1, B.red) * smooth(6, 40, a) * 0.9);
     }
@@ -180,7 +193,7 @@ export class World {
         if (g > 0) h = lerp(h, Math.min(h, r.h - 30 + 5 * bump), g * (1 - smooth(220, 700, a)));
       } else {
         const inside = x >= f.x0 && x <= f.x1;
-        const open = inside ? 1 : smooth(75, 0, Math.max(f.x0 - x, x - f.x1)) * smooth(8, 27, ad);
+        const open = inside ? 1 : smooth(75, 0, Math.max(f.x0 - x, x - f.x1)) * smooth(8 + r.e, 27 + r.e, ad);
         const top = r.h + 15 + 5 * this.fbm(x / 30, z / 30, 80, 3) + 9 * smooth(10, 60, ad);
         const cover = Math.max(h, lerp(h, top, 1 - smooth(60, 240, ad)));
         h = lerp(h, cover, open);
@@ -201,10 +214,11 @@ export class World {
   /** What a wheel stands on at a world point. */
   ground(x, z) {
     const r = this.road(x), lat = z - r.z, d = lat * r.cos, ad = Math.abs(d);
-    const onDeck = this.isBridge(x) ? 5.4 : this.isTunnel(x) ? 5.6 : 5.0;
-    if (ad <= onDeck) return { h: this.roadSurface(r, d), kind: ad < ROAD_HALF + 0.35 ? 'road' : 'verge', d, r };
+    const onDeck = (this.isBridge(x) ? 5.4 : this.isTunnel(x) ? 5.6 : 5.0) + r.e;
+    if (ad > onDeck - 0.35 && ad < 10.6 + r.e && this.land(x).urban > 0.6 && !this.featureNear(x, 0.01)) return { h: this.roadSurface(r, d) + 0.12, kind: 'verge', d, r };      // pavement
+    if (ad <= onDeck) return { h: this.roadSurface(r, d), kind: ad < ROAD_HALF + 0.35 + r.e ? 'road' : 'verge', d, r };
     let h = this.height(x, lat, r);
-    if (ad < 6.6) h = lerp(this.roadSurface(r, d), h, (ad - onDeck) / (6.6 - onDeck));
+    if (ad < 6.6 + r.e) h = lerp(this.roadSurface(r, d), h, (ad - onDeck) / (6.6 + r.e - onDeck));
     return { h, kind: h < -0.2 ? 'water' : 'land', d, r };
   }
 
@@ -214,7 +228,8 @@ export class World {
     if (this.isTunnel(x)) return false;
     if (this.isBridge(x)) return true;
     const r = this.road(x);
-    return this.height(x, sg * 19 / r.cos, r) < r.h - 3.2;
+    const b = this.land(x); if (b.wide > 0.9 && b.urban < 0.5) return true;
+    return this.height(x, sg * (19 + r.e) / r.cos, r) < r.h - 3.2;
   }
   /** Rails are decided per 16 m block, and short gaps are closed, so runs look built rather than random. */
   railAt(x, sg) {
