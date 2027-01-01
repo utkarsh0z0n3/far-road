@@ -46,7 +46,7 @@ def flank(kind, a0, a1, y=.5):
     return {'scoop': [S_([(r + .3, y - .14), (r + .12, y + .24), (r - .1, y + .3), (r + .02, y + .06), (r + .04, y - .18)])], 'blade': [S_([(r + .44, y - .02), (r + .1, y + .3), (r + .02, y + .27), (r + .1, y - .0), (r + .1, y - .1)], d=.09, r=.03)], 'low': [S_([(r + .55, y - .2), (r + .08, y + .04), (r + .06, y - .2)], d=.06, r=.03)], 'vent': [S_([(a0 - .5, y + .1), (a0 - .46, y + .2), (a0 - .66, y + .16), (a0 - .82, y + .06), (a0 - .62, y + .06)], 'mesh', .03, r=.015)], 'gills': [S_([(a0 - .5 - i * .07, y + .02), (a0 - .47 - i * .07, y + .2), (a0 - .5 - i * .07, y + .2), (a0 - .53 - i * .07, y + .02)], d=.03, r=.01, size=.01) for i in range(3)], 'cut': [S_([(a0 - .48, y - .2), (a0 - .44, y + .16), (a0 - .8, y + .02), (a0 - 1.0, y - .16)], d=.07, r=.04)], 'none': []}[kind]
 def louvres(x0, x1, n, w, w1=None, m='gap'): return [('top', [(lerp(x0, x1, i / n), -lerp(w, w1 or w, i / n)), (lerp(x0, x1, i / n), lerp(w, w1 or w, i / n)), (lerp(x0, x1, i / n) + .024, lerp(w, w1 or w, i / n)), (lerp(x0, x1, i / n) + .024, -lerp(w, w1 or w, i / n))], m, .018, dict(r=.008, size=.03, only=['paint', 'gloss'])) for i in range(n)]
 def hoodvent(x, z, l=.3, w=.09, s=.05): return [('top', [(x, z), (x + l, z + s), (x + l * .9, z + w + s), (x + .02, z + w)], 'gap', .035, dict(r=.03, wall='gloss'))]
-def stripes(z0, z1, x0, x1, m='gloss'): return [('top', [(x0, z0), (x0, z1), (x1, z1), (x1, z0)], m, -.0006, dict(r=.002, size=.05, wall='paint'))]
+def stripes(z0, z1, x0, x1, m='gloss'): return [('top', [(x0, z0), (x0, z1), (x1, z1), (x1, z0)], m, -.0006, dict(r=.002, size=.03, wall='paint', ends=1))]
 # ------------------------------------------------ add-on parts
 def slats(n=7):
     def f(s):

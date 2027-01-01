@@ -183,7 +183,10 @@ class CarBuild:
             if len(poly) == 1: f, v, a, b = poly[0]; c = s.zy(kind, f, v); an = np.linspace(0, 2 * np.pi, 40, endpoint=False); pw = lambda q: np.sign(q) * np.abs(q) ** o.get('sq', 1.); poly = c + np.stack([pw(np.cos(an)) * a, pw(np.sin(an)) * b], 1); r = 0
             else: poly = np.array([s.zy(kind, *q) for q in poly])
             o.setdefault('lim', s.xF - 1.0 if kind == 'F' else s.xR + .5); kind = 'front' if kind == 'F' else 'rear'
-        p = np.array(poly) if r == 0 else smoothloop(poly) if o.get('smooth') else rounded(poly, r); f = s.proj(kind, p, o.get('lim')); base = o.get('only', ['paint']); size = o.get('size', .004 if mat in ('drl', 'tail', 'amber') else .014)
+        p = np.array(poly) if r == 0 else smoothloop(poly) if o.get('smooth') else rounded(poly, r); f = s.proj(kind, p, o.get('lim'))
+        if o.get('ends'):       # stripes run over the nose and tail and stop on a level line there
+            yf, yr = (float(s.zy(K, 0, .42)[1]) for K in 'FR'); f = lambda q, p=p: np.maximum(sdf(q.V[:, [0, 2]], p), np.maximum(np.where(q.V[:, 0] > 0, yf, yr) - q.V[:, 1], -.35 - q.N[:, 1]))
+        base = o.get('only', ['paint']); size = o.get('size', .004 if mat in ('drl', 'tail', 'amber') else .014)
         if 'rim' in o: k.cut(lambda q: f(q) - o['rim'][0], o['rim'][1], size, o['rim'][2] if len(o['rim']) > 2 else 0, 'gap', only=base); base = base + [o['rim'][1]]
         k.cut(f, mat, size, depth, o.get('wall', 'gloss'), only=base, cover=o.get('cover'), line=o.get('line', 0))
         for sub in o.get('subs', []): s.one(k, {'front': 'F', 'rear': 'R'}.get(kind, kind), sub[0], sub[1], sub[2], {**(sub[3] if len(sub) > 3 else {}), 'only': [mat]})

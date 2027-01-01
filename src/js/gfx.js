@@ -186,7 +186,7 @@ void main(){ float y=vUv.y*2.-1.; float e=sign(y)*y*y*1.5707963,a=(vUv.x-.5)*6.2
   c+=mix(vec3(.0024,.0041,.009),vec3(.0085,.0098,.0125),cover)*(1.-.45*d.y)*night+moonGlow*night*.004;
   gl_FragColor=vec4(c,1.); }`;
 
-const domeFrag = /* glsl */`varying vec3 vD; uniform sampler2D uNoise; uniform float uFrame,uTime,cover,night,flash; uniform vec3 moonDir,cloudLit,cloudDark; uniform vec2 cam;
+const domeFrag = /* glsl */`varying vec3 vD; uniform sampler2D uNoise; uniform float uFrame,uTime,cover,night,flash; uniform vec3 moonDir,cloudLit,cloudDark,boltDir; uniform vec2 cam;
 ${SKY_LIB}
 float h31(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
 float lodB; float dens(vec2 p,float h){ float b=textureLod(uNoise,p*.000045+uTime*.00002,lodB-6.4).r*.62+textureLod(uNoise,p*.00019-uTime*.00003,lodB-4.4).g*.38; b+=(textureLod(uNoise,p*.0011+h*.13,lodB-1.8).b-.48)*.2+(textureLod(uNoise,p*.0043-h*.21,lodB+.1).r-.48)*.07;
@@ -225,7 +225,8 @@ void main(){ vec3 d=normalize(vD); vec3 c=skyAt(d);
     c=mix(c,lit/max(a,1e-3),a*fade); }
   c=mix(c,airColor(normalize(vec3(d.x,.03,d.z))),smoothstep(.03+.12*smoothstep(.0003,.004,uFogK.x),-.005,d.y)*smoothstep(.00003,.0009,uFogK.x));
   c=mix(c,airColor(d),smoothstep(.0015,.008,uFogK.x)*.96);
-  c+=vec3(.72,.82,1.)*flash*(.35+.65*texture2D(uNoise,d.xz/(abs(d.y)+.3)*.35).r)*smoothstep(-.05,.3,d.y+.1);
+  if(flash>0.){ // a strike lights the clouds from inside, strongest where it came down
+    float bd=max(dot(d,boltDir),0.); vec2 cq=d.xz/(abs(d.y)+.16)*.22; float puff=texture2D(uNoise,cq).r*.6+texture2D(uNoise,cq*2.7+.3).g*.4; puff=smoothstep(.3,.72,puff); c+=vec3(.62,.72,1.)*flash*(.022+.3*pow(bd,7.)+1.5*pow(bd,45.))*(.2+1.35*puff)*smoothstep(-.06,.12,d.y); }
   gl_FragColor=vec4(min(c,vec3(200.)),1.); }`;
 
 export class Sky {
@@ -234,7 +235,7 @@ export class Sky {
     this.lut = new THREE.WebGLRenderTarget(256, 192, { type: THREE.HalfFloatType, wrapS: THREE.RepeatWrapping, depthBuffer: false });
     G.uSky.value = this.lut.texture;
     this.pass = new Pass(lutFrag, { sun: { value: new THREE.Vector3() }, cover: { value: 0 }, night: { value: 0 }, haze: { value: 1 }, moonGlow: { value: new THREE.Vector3(1, 1, 1) } });
-    this.u = { flash: { value: 0 }, cover: { value: 0 }, night: { value: 0 }, moonDir: { value: new THREE.Vector3(0.3, 0.6, 0.2).normalize() }, cloudLit: { value: new THREE.Color() }, cloudDark: { value: new THREE.Color() }, cam: { value: new THREE.Vector2() } };
+    this.u = { flash: { value: 0 }, boltDir: { value: new THREE.Vector3(1, 0.3, 0).normalize() }, cover: { value: 0 }, night: { value: 0 }, moonDir: { value: new THREE.Vector3(0.3, 0.6, 0.2).normalize() }, cloudLit: { value: new THREE.Color() }, cloudDark: { value: new THREE.Color() }, cam: { value: new THREE.Vector2() } };
     this.mat = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: true, uniforms: { ...G, ...this.u },
       vertexShader: 'varying vec3 vD; void main(){ vD=position; vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(position*100.,1.); gl_Position=p.xyww; }', fragmentShader: domeFrag }); this.detail(steps);
     this.dome = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 4), this.mat); this.dome.frustumCulled = false; this.dome.renderOrder = 5;
