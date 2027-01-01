@@ -132,7 +132,7 @@ export class Car {
       else if (this.gear > 1 && wheelRpm < dnAt && wheelRpm * s.gears[this.gear - 2] / s.gears[this.gear - 1] < upAt * 0.9) { this.gear--; this.shift = 0.18; }
     }
     if (v < 1.5) this.gear = 1;
-    const n = clamp(this.rpm / s.red, 0, 1.05), curve = n > 1.02 ? 0 : 0.62 + 1.25 * n - 0.98 * n * n;
+    const n = clamp(this.rpm / s.red, 0, 1.05), curve = n > 1.02 ? 0 : s.ev ? Math.min(1, 0.4 / Math.max(n, 0.01)) : 0.62 + 1.25 * n - 0.98 * n * n;      // electric motors give full torque at once, then steady power
     let drive = this.shift > 0 ? 0 : s.torque * curve * pedal * (this.reverse ? s.gears[0] * s.final : ratio) * 0.88 / s.r;
     if (this.reverse) drive = this.vx < -9 ? 0 : -drive;
     const engineBrake = pedal < 0.05 && v > 2 ? s.mass * 0.35 * Math.sign(this.vx) : 0;

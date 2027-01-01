@@ -4,8 +4,8 @@ A calm, endless open-world driving game that runs in the browser. Every map is g
 
 Fifty original cars in ten families, modelled in Blender with the scripts in `blender/`. No real brands or copies of real cars.
 
-Built with Three.js. Textures, scenery and sounds are generated in code.
+Built with Three.js. The ground, leaves, trees, bushes and stones are modelled by the scripts in `blender/` too: `bake.py` photographs patches of modelled grass, gravel, leaves and asphalt from above, `leaves.py` does the same for twigs, and `flora.py` grows the plants. Nothing is scanned or taken from elsewhere. Buildings, sky, clouds and sounds are generated in code.
 
-`index.html` is the game and `cars/` holds the car models. It needs a web server, such as GitHub Pages, because the cars are fetched as you pick them. The readable code is in `src/`, and `sh build.sh` rebuilds `index.html` from it.
+`index.html` is the game, `cars/` holds the car models and `tex/` the land's pictures and plants. It needs a web server, such as GitHub Pages, because the cars are fetched as you pick them. The readable code is in `src/`, and `sh build.sh` rebuilds `index.html` from it.
 
 Three.js is MIT licensed, copyright the three.js authors.

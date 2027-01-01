@@ -73,11 +73,12 @@ class CarBuild:
         for a in s.ax: 
             zi = s.side(a, max(cy, float(s.fb(a)) + .2)) - P['tyre'] - .1 if not g('lift') else .5; f = lambda q, a=a, zi=zi: np.where(q.V[:, 2] > zi, ((np.abs(q.V[:, 0] - a) ** sq + np.abs(np.maximum(q.V[:, 1] - cy, -.6)) ** sq) ** (1 / sq) - Ra), .3)
             if g('clad'): k.cut(lambda q: f(q) - g('clad'), 'black', .025, -.02, 'black')
-            k.cut(f, None, .02, .05, 'black' if g('clad') else 'paint', wdir=(0, 0, -1))
+            k.cut(f, None, .02, .05, 'black', wdir=(0, 0, -1))
         # Lower sill in dark trim
         if g('sill'): 
             y = g('sill'); k.cut(s.proj('side', np.array([[s.ax[1] - .0, -.5], [s.ax[0], -.5], [s.ax[0], y], [s.ax[1], y + g('sillup', 0)]])), 'gloss' if not s.box else 'black', .03, .012, only=['paint'])
         for spec in g('cutlist', []): s.one(k, *spec)
+        s.stern(k); s.details(k)
         # Doors, bonnet, boot
         d = P['door']; sh = lambda poly, kind='side': k.cut(s.proj(kind, poly), 'gap', .02, .004, 'gap', only=['paint'], line=.0028); sh(rounded(d, .07)); 
         if g('bonnet'): sh(rounded(g('bonnet'), .08), 'top')
@@ -99,6 +100,75 @@ class CarBuild:
         h = np.isin(c.M, ['paint', 'gloss']) & (c.V[c.T].mean(1)[:, 0] > B - .25); V = c.V - c.N * .022; s.add('cabin', (V, -c.N, c.T[h][:, ::-1]))
         for sk in (k, c):
             for m, V, N, T in sk.parts(): s.add(m, (V, N, T), uv=V[:, [2, 1]] / np.array([.036, .0624]) if m == 'mesh' else None)
+    def details(s, k):
+        """Small things every car has: fuel flap, door handles, marker lamps, parking sensors and a badge front and back. Each goes only where there is room."""
+        P = s.P; cl = P.get('cutlist', []); xy = [np.array(q[1]) for q in cl if q[0] == 'side']; boxes = [(a[:, 0].min(), a[:, 0].max(), a[:, 1].min(), a[:, 1].max()) for a in xy]; D = np.array(P['door']); fam = s.id.rstrip('0123456789'); line = lambda poly, kind='side', w=.0024: k.cut(s.proj(kind, poly, s.xR + .5 if kind == 'rear' else None), 'gap', .012, .003, 'gap', only=['paint'], line=w)
+        belt = lambda x: float(min(s.fs(x), s.fd(x)))
+        def clear(x, y, rx, ry, gap=.03):
+            for a in s.ax:
+                if math.hypot(max(abs(x - a) - rx, 0), max(abs(y - s.cy) - ry, 0)) < s.Ra + .03 + (P.get('clad') or 0): return False
+            if any(x + rx > b[0] - gap and x - rx < b[1] + gap and y + ry > b[2] - gap and y - ry < b[3] + gap for b in boxes): return False
+            return y + ry < min(belt(x - rx), belt(x + rx)) - .05 and y - ry > float(s.fb(x)) + .1 and s.xR + .22 < x - rx and x + rx < s.xF - .25
+        oval = lambda x, y, a, b, n=36, p=1.: np.stack([x + a * np.sign(np.cos(t := np.linspace(0, 2 * np.pi, n, endpoint=False))) * np.abs(np.cos(t)) ** p, y + b * np.sign(np.sin(t)) * np.abs(np.sin(t)) ** p], 1)
+        back, front = D[:, 0].min(), D[:, 0].max(); take = lambda x, y, rx, ry: boxes.append((x - rx, x + rx, y - ry, y + ry))
+        # Fuel flap behind the door
+        for dy in np.arange(.12, .34, .03):
+            x = next((x for x in np.arange(back - .14, s.xR + .4, -.05) if clear(x, belt(x) - dy, .068, .068)), None)
+            if x is not None: y = belt(x) - dy; line(oval(x, y, .062, .062)) if fam in ('classic', 'hyper', 'super') else line(oval(x, y, .07, .058, p=.45)); take(x, y, .08, .08); break
+        # Flush door handle
+        if not P.get('handle') and fam not in ('monster',):
+            for x in np.arange(back + .19, back + .5, .05):
+                y = belt(x) - .115
+                if clear(x, y, .085, .015): s.one(k, 'side', oval(x, y, .08, .0125, p=.4), 'gloss', .007, dict(r=0, size=.008)); take(x, y, .09, .03); break
+        # Marker lamps on the wings
+        for mat, xs in (('amber', [s.ax[0] - s.Ra - .11, s.ax[0] + s.Ra + .11, s.ax[0] - s.Ra - .18]), ('tail', [s.ax[1] - s.Ra - .11, s.ax[1] - s.Ra - .17])):
+            for x in xs:
+                y = next((y for y in (s.cy + .2, s.cy + .14, s.cy + .27, s.cy + .08, s.cy + .33) if clear(x, y, .04, .01, .015)), None)
+                if y is not None: s.one(k, 'side', oval(x, y, .036, .0075, p=.5), mat, .002, dict(r=0, size=.006, rim=(.004, 'gloss', .003))); take(x, y, .05, .03); break
+        # Badge: a small polished oval with a dark heart
+        def spots(K):
+            out = []
+            for q in cl:
+                if q[0] != K: continue
+                if len(q[1]) == 1: f, v, a, b = q[1][0]; c = s.zy(K, f, v); pts = np.array([[c[0] - a, c[1] - b], [c[0] + a, c[1] + b]])
+                else: pts = np.array([s.zy(K, *u) for u in q[1]])
+                out.append((pts[:, 0].min() if pts[:, 0].min() * pts[:, 0].max() > 0 else 0, pts[:, 1].min(), pts[:, 1].max()))
+            return out
+        for K, vs in (('F', (.5, .42, .6, .33, .7, .22, .8, .12, .02)), ('R', (.34, .42, .26, .5, .18, .6, .08))):
+            b = spots(K) + ([(0, s.plateat[1] - .1, s.plateat[1] + .1)] if K == 'R' and s.plateat else []) + [(z - r, y - r, y + r) for x, y, z, r, q in s.exh() if K == 'R' and z < .2]
+            for v in vs:
+                y = float(s.zy(K, 0, v)[1])
+                if all(q[0] > .07 or y + .04 < q[1] or y - .04 > q[2] for q in b): s.one(k, {'F': 'front', 'R': 'rear'}[K], oval(0, y, .044, .027), 'chrome', -.0035, dict(r=0, size=.006, lim=s.xF - 1. if K == 'F' else s.xR + .5, subs=[(oval(0, y, .033, .018), 'gloss', .0025, dict(r=0, size=.006, lim=s.xF - 1. if K == 'F' else s.xR + .5))])); break
+        # Parking sensors
+        if fam in ('road', 'hatch', 'suv', 'super'):
+            for K, v in (('F', -.3), ('R', -.42)):
+                for f in (.26, .66):
+                    z, y = s.zy(K, f, v); n = 'front' if K == 'F' else 'rear'; free = all(not (q[1] - .02 < y < q[2] + .02) or z < q[0] - .02 for q in spots(K)) and not (K == 'R' and s.plateat and abs(y - s.plateat[1]) < .09 and z < .31)
+                    if free: s.one(k, n, oval(z, y, .011, .011, 20), 'gloss', .0012, dict(r=0, size=.005, lim=s.xF - 1. if K == 'F' else s.xR + .5))
+    def stern(s, k):
+        """The back every car shares: a recess with a number plate, a line where the bumper meets the body, and two low red lamps."""
+        P = s.P; busy = []; s.plateat = None; W, H = .262, .06; low = s.fb(s.xR + .25)
+        for q in P.get('cutlist', []):
+            if q[0] == 'R':
+                if len(q[1]) == 1: f, v, a, b = q[1][0]; c = s.zy('R', f, v); pts = np.array([[c[0] - a, c[1] - b], [c[0] + a, c[1] + b]])
+                else: pts = np.array([s.zy('R', *u) for u in q[1]])
+                e = (q[3] if len(q) > 3 else {}) ; r = .03; z0, z1 = pts[:, 0].min() - r, pts[:, 0].max() + r; y0, y1 = pts[:, 1].min() - r, pts[:, 1].max() + r; busy.append((min(abs(z0), abs(z1)) if z0 * z1 > 0 else 0, y0, y1, max(abs(z0), abs(z1))))
+        for f, v, r, q in P.get('exh', []): z, y = s.zy('R', f, v); busy.append((max(0, z - r - .02), y - r * q - .03, y + r * q + .03, z + r))
+        for f in P.get('extra', []):
+            if 'bumper' in getattr(f, '__qualname__', '') and f.__code__.co_freevars: y = dict(zip(f.__code__.co_freevars, [c.cell_contents for c in f.__closure__])).get('y'); busy.append((0, y - .07, y + .1, 2)) if isinstance(y, float) else None
+        def room(w, y0, y1, z0=0): return all(b[0] > w or b[3] < z0 or b[1] > y1 or b[2] < y0 for b in busy)
+        for v in (-.3, -.22, -.4, -.12, -.5, -.02, .12, .25, -.62):
+            y = float(s.zy('R', 0, v)[1])
+            if y - H - .05 > low and room(W + .03, y - H - .025, y + H + .025):
+                R = [(-W - .025, y - H - .02), (-W - .012, y + H + .03), (W + .012, y + H + .03), (W + .025, y - H - .02)]; x = s.surf('R', 0, y); tilt = math.atan2(s.surf('R', 0, y + .05) - s.surf('R', 0, y - .05), .1); s.one(k, 'rear', R, 'gloss', .016, dict(r=.016, lim=s.xR + .5)); s.plateat = [round(x + .007, 4), round(y, 4), round(tilt, 4)]; busy.append((0, y - H - .03, y + H + .03, W + .04)); break
+        if s.box or P.get('lift'): return
+        zl = s.fw(s.xR + .3)
+        for v in (-.66, -.72, -.58, -.5, -.8):
+            y = float(s.zy('R', 0, v)[1]); a, b = .66 * zl, .86 * zl
+            if y - .03 > low and room(b, y - .02, y + .02, a): s.one(k, 'rear', [(a, y - .012), (a, y + .012), (b, y + .02), (b, y - .004)], 'tail', .003, dict(r=.006, size=.008, rim=(.007, 'gloss', .004), lim=s.xR + .5)); break
+        for v in (-.08, -.14, .02, .08):
+            y = float(s.zy('R', 0, v)[1])
+            if room(2, y - .004, y + .004): k.cut(s.proj('rear', rounded([(-2, -.5), (-2, y), (2, y), (2, -.5)], .01), s.xR + .6), 'gap', .02, .004, 'gap', only=['paint'], line=.0026); break
     def zy(s, kind, f, v):
         P = s.P
         if kind == 'F': W = s.fw(s.ax[0]); y0, y1, b = P['yn'], s.Yf, s.fb(s.xF - .3)
@@ -132,7 +202,7 @@ class CarBuild:
             f, v, r = L[:3]; z, y = s.zy('F', f, v); x = s.surf('F', z, y) - (L[3] if len(L) > 3 else .02) - r * .5; s.lampat = s.lampat or [x + .1, float(y), float(z)]
             s.add('lens', blob((x, y, z), (r * .55, r, r), 2)); s.add('chrome', (lambda q: (q[0][:, [2, 1, 0]] * [-1, 1, 1] + np.array([x + r * .1, y, z]), q[1][:, [2, 1, 0]] * [-1, 1, 1], q[2]))(lathe([(r * 1.02, -.012), (r * 1.18, -.012), (r * 1.18, .01), (r * 1.02, .01), (r * 1.02, -.012)], 28)))
         if g('split'):
-            L, gr, th = g('split'); x, z = s.outline(xF - L, xF - .06, gr); x = np.append(x, xF + gr * .9); z = np.append(z, 0); t = np.linspace(0, 1, len(x)); z[-7:-1] = z[-7:-1] ; o = np.concatenate([np.stack([x, z], 1), [[xF - L, 0]]]); o = o[np.concatenate([[True], np.linalg.norm(np.diff(o, axis=0), axis=1) > .004])]; s.add('black', plate(o, th, .005, 1, s.fb(xF - .25) - .012))
+            L, gr, th = g('split'); L = min(L, xF - (s.ax[0] + s.Ra + .015)); x, z = s.outline(xF - L, xF - .06, gr); x = np.append(x, xF + gr * .9); z = np.append(z, 0); t = np.linspace(0, 1, len(x)); z[-7:-1] = z[-7:-1] ; o = np.concatenate([np.stack([x, z], 1), [[xF - L, 0]]]); o = o[np.concatenate([[True], np.linalg.norm(np.diff(o, axis=0), axis=1) > .004])]; s.add('black', plate(o, th, .005, 1, s.fb(xF - .25) - .012))
         if g('skirt'):
             gr, th = g('skirt'); x, z = s.outline(s.ax[1] + s.Ra + .02, s.ax[0] - s.Ra - .02, 0., 18); z = z + gr * np.sin(np.linspace(.25, np.pi - .5, 18)) ** .4; o = np.concatenate([np.stack([x, z], 1), np.stack([x[::-1], z[::-1] * 0 + z.min() - .22], 1)]); s.add('black', plate(o, th, .005, 1, s.fb(0) - .004))
         if g('diff'):
@@ -147,6 +217,12 @@ class CarBuild:
         # Door mirrors
         mx, my, mz, k = g('mir'); z0 = s.dome(np.array([mx]), np.array([.12]))[0, 2]; zo = z0 + mz; ybase = max(s.topy(mx, z0 - .01), my - .09) if not s.box else my - .05
         s.add('black', sweep([[mx + .06, ybase - .02, z0 - .03], [mx + .02, lerp(ybase, my, .55), z0 + mz * .35], [mx, my - .035 * k, zo - .02]], [.022, .012, .012], 8, .5)); s.add('paint', blob((mx + .0, my, zo), (.1 * k, .062 * k, .105 * k), 2.5, 26, 18, -.018)); s.add('gloss', blob((mx - .016, my, zo), (.006, .052 * k, .092 * k), 3, 22, 8)); s.mirrorAt = [mx - .026, my, zo]
+        fam = s.id.rstrip('0123456789')
+        if fam in ('road', 'hatch', 'suv', 'muscle') and not s.P.get('open'):      # aerial fin
+            xs = g('roofR') + .3; yy = float(s.fr(xs)); yb = float(s.fr(xs - .15)); o = [[xs, yy - .012], [xs - .05, yy + .012], [xs - .115, yb + .046], [xs - .15, yb + .05], [xs - .158, yb - .014]]; s.add('gloss', plate(rounded(o, .012, 3), .022, .007, 2, -.011), mirror=False)
+        if fam == 'classic':      # whip aerial
+            xa_ = s.ax[1] - .1; za = .55; ya = s.topy(xa_, za); s.add('steel', sweep([[xa_, ya - .02, za], [xa_ - .04, ya + .3, za + .01], [xa_ - .12, ya + .62, za + .02]], [.004, .0028, .0016], 6), mirror=False); s.add('chrome', blob((xa_, ya, za), (.014, .01, .014), 2, 12, 8), mirror=False)
+        s.add('amber', blob((mx + .07 * k, my - .012 * k, zo + .07 * k), (.03 * k, .006, .038 * k), 2.2, 14, 8))      # indicator in the mirror
         # Handles
         if g('handle'): x, y = g('handle'); z = s.side(x, y); s.add(g('handleMat', 'chrome'), blob((x, y, z + .006), (.085, .011, .01), 3, 16, 12))
     def exh(s):
@@ -197,7 +273,7 @@ class CarBuild:
             for v, nn, tt in S0: put('rim', (v @ Z.T, nn @ Z.T, tt))
         zc = face - conc * h; put('rim', lathe([(hub * 1.12, zc - .03), (hub * 1.08, zc - .002), (hub * .95, zc + .006), (hub * .55, zc + .008), (hub * .5, zc + .02), (hub * .001, zc + .024)], 28)); 
         for i in range(5): a = i / 5 * 2 * np.pi + .3; v = box((math.cos(a) * hub * .76, math.sin(a) * hub * .76, zc + .012), (.018, .018, .016), .003); put('chrome', v)
-        dr = Rr * P.get('disc', .8); put('steel', lathe([(dr, h * .06), (dr, h * .06 + .028), (dr * .58, h * .06 + .028), (dr * .55, h * .06 + .05), (hub * .9, h * .06 + .05)], 44)); an = np.linspace(2.25, 3.35, 12); o = np.concatenate([np.stack([np.cos(an), np.sin(an)], 1) * dr * 1.07, np.stack([np.cos(an[::-1]), np.sin(an[::-1])], 1) * dr * .66]); s.cal = plate(rounded(o, .02, 3), .085, .008, 2, h * .06 - .03)
+        dr = Rr * P.get('disc', .8); put('steel', lathe([(dr, h * .06), (dr, h * .06 + .028), (dr * .58, h * .06 + .028), (dr * .55, h * .06 + .05), (hub * .9, h * .06 + .05)], 44)); an = np.linspace(2.25, 3.35, 12); o = np.concatenate([np.stack([np.cos(an), np.sin(an)], 1) * dr * 1.07, np.stack([np.cos(an[::-1]), np.sin(an[::-1])], 1) * dr * .66]); put('chrome', lathe([(hub * .3, zc + .02), (hub * .3, zc + .0262), (hub * .24, zc + .0275), (.0001, zc + .0275)], 24)); a = .9; put('black', box((math.cos(a) * Rr * .9, math.sin(a) * Rr * .9, h * .7), (.012, .012, .03), .002)); s.cal = plate(rounded(o, .02, 3), .085, .008, 2, h * .06 - .03)
     # -------------------------------------------------------- output
     def merged(s):
         D = {}
@@ -217,7 +293,7 @@ class CarBuild:
         M = s.merged(); head, blob_ = [], b''
         for m, (V, N, T, U) in M.items():
             big = len(V) > 65535; a = np.round(V * 10000).astype('<i2').tobytes(); a += b'\0' * (-len(a) % 4); b = octa(N); t = T.astype('<u4' if big else '<u2').tobytes(); t += b'\0' * (-len(t) % 4); u = np.round(U * 256).clip(-32767, 32767).astype('<i2').tobytes() if U is not None else b''; head.append([m, len(V), len(T) * 3, int(big), int(U is not None)]); blob_ += a + b + u + t
-        meta = dict(id=s.id, mats=head, xF=s.xF, xR=s.xR, ax=[round(float(a), 4) for a in s.ax], wz=[round(float(a), 4) for a in s.wz], mirrorAt=[round(float(a), 4) for a in s.mirrorAt], **s.curves(), **s.P['meta'], exh=[[round(float(a), 3) for a in e[:4]] for e in s.exh()], lamps=[round(float(a), 3) for a in (s.lampat or [s.xF - .2, s.zy('F', .75, .6)[1], s.zy('F', .75, .6)[0]])], tris=int(sum(len(t[2]) for k, t in M.items() if k[:2] != 'w_')), wtris=int(sum(len(t[2]) for k, t in M.items() if k[:2] == 'w_'))); j = json.dumps(meta, separators=(',', ':')).encode(); j += b' ' * (-len(j) % 4); raw = struct.pack('<I', len(j)) + j + blob_; z = gzip.compress(raw, 9); open(path, 'wb').write(z); return meta, len(z), M
+        meta = dict(id=s.id, mats=head, xF=s.xF, xR=s.xR, ax=[round(float(a), 4) for a in s.ax], wz=[round(float(a), 4) for a in s.wz], mirrorAt=[round(float(a), 4) for a in s.mirrorAt], **s.curves(), **s.P['meta'], exh=[[round(float(a), 3) for a in e[:4]] for e in s.exh()], plate=s.plateat, lamps=[round(float(a), 3) for a in (s.lampat or [s.xF - .2, s.zy('F', .75, .6)[1], s.zy('F', .75, .6)[0]])], tris=int(sum(len(t[2]) for k, t in M.items() if k[:2] != 'w_')), wtris=int(sum(len(t[2]) for k, t in M.items() if k[:2] == 'w_'))); j = json.dumps(meta, separators=(',', ':')).encode(); j += b' ' * (-len(j) % 4); raw = struct.pack('<I', len(j)) + j + blob_; z = gzip.compress(raw, 9); open(path, 'wb').write(z); return meta, len(z), M
 def octa(N):
     n = N / np.maximum(np.abs(N).sum(1, keepdims=True), 1e-9); o = n[:, :2].copy(); neg = n[:, 2] < 0; sg = np.where(o >= 0, 1., -1.); f = (1 - np.abs(o[:, ::-1])) * sg; o[neg] = f[neg]; return np.round(np.clip(o, -1, 1) * 32767).astype('<i2').tobytes()
 COL = dict(paint=(.55, .02, .02), roof=(.02, .02, .02), glass=(.02, .025, .03), gloss=(.012, .012, .013), black=(.03, .03, .032), gap=(.004, .004, .004), chrome=(.7, .72, .74), lens=(.8, .85, .9), drl=(1, 1, 1), tail=(.6, .01, .01), amber=(.6, .2, .02), mesh=(.03, .03, .03), steel=(.4, .42, .43), cabin=(.05, .05, .05), rubber=(.012, .012, .013), rim=(.35, .36, .38), caliper=(.5, .05, .03), trim=(.1, .1, .1))

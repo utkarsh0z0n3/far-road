@@ -102,7 +102,7 @@ class Skin:
         s.refine(fn, size)
         if line: s.split(lambda q: fn(q) - line); s.split(lambda q: fn(q) + line)
         else: s.split(fn)
-        h = s.inside(g)
+        h = s.inside(g) if not line else np.abs(fn(s)[s.T].mean(1)) < line * .97      # measured across the line, so its edges never flicker in and out
         if only: h &= np.isin(s.M, only)
         if not h.any(): print('   nothing cut for', mat); return h
         if cover: s.extra.append((cover, s.V.copy(), s.N.copy(), s.T[h].copy()))
