@@ -41,13 +41,19 @@ const FACE_PLAIN = { fragmentPars: 'varying vec3 vM,vFn,vLd; flat varying float 
   '#include <lights_fragment_end>': '#include <lights_fragment_end>\n if(win>.01){ vec3 rw=inverseTransformDirection(reflect(-geometryViewDir,normal),viewMatrix); reflectedLight.indirectSpecular+=skyAt(normalize(vec3(rw.x,max(rw.y,.05),rw.z)))*win*(.07+.5*pow(1.-max(dot(normal,geometryViewDir),0.),5.)); }' } };
 export function makeMaterials() {
   const M = {};
-  const L = LAYER; M.land = wire(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), {
-    key: 'land', plain: LAND_PLAIN, uniforms: { tG: { value: TEX.ground }, nG: { value: TEX.groundN } },
+  const L = LAYER; M.land = wire(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, defines: { STANDARD: '', ...(TEX.ground.image.width < 1024 && { THIN: 1 }) } }), {
+    dull: 2, key: 'land', plain: LAND_PLAIN, uniforms: { tG: { value: TEX.ground }, nG: { value: TEX.groundN } },
     vertexPars: 'attribute vec4 bio; attribute vec2 paved; varying vec2 vP; varying vec4 vB; varying vec3 vNW;', vertex: { '#include <begin_vertex>': '#include <begin_vertex>\n vNW=normal; vB=bio; vP=paved;' },
     fragmentPars: 'varying vec2 vP; varying vec4 vB; varying vec3 vNW; uniform sampler2DArray tG,nG; uniform float uWoods,uBlades,uRelief; uniform vec2 uBig;\n' + NOISE + GRASS_TINT + `
       vec3 gC; vec4 gN;      // the last layer that was read: colour, and slope xy, roughness, height
       // Two differently shifted copies are mixed by a slow random pattern, so a picture two metres wide never shows as a grid.
-      void lay(float L,vec2 u,float kn,vec2 dx,vec2 dy){ float l=kn*9.,i=floor(l),f=l-i; vec2 oa=fract(sin(vec2(3.,7.)*i+1.)*43.7),ob=fract(sin(vec2(3.,7.)*(i+1.)+1.)*43.7); vec4 na=textureGrad(nG,vec3(u+oa,L),dx,dy),nb=textureGrad(nG,vec3(u+ob,L),dx,dy); float w=smoothstep(.3,.7,f+(nb.a-na.a)*.3); gN=mix(na,nb,w); gC=w<.01?textureGrad(tG,vec3(u+oa,L),dx,dy).rgb:w>.99?textureGrad(tG,vec3(u+ob,L),dx,dy).rgb:mix(textureGrad(tG,vec3(u+oa,L),dx,dy).rgb,textureGrad(tG,vec3(u+ob,L),dx,dy).rgb,w); }
+      void lay(float L,vec2 u,float kn,vec2 dx,vec2 dy){ 
+      #ifdef THIN
+      gN=textureGrad(nG,vec3(u,L),dx,dy); gC=textureGrad(tG,vec3(u,L),dx,dy).rgb; return;
+      #else
+      float l=kn*9.,i=floor(l),f=l-i; vec2 oa=fract(sin(vec2(3.,7.)*i+1.)*43.7),ob=fract(sin(vec2(3.,7.)*(i+1.)+1.)*43.7); vec4 na=textureGrad(nG,vec3(u+oa,L),dx,dy),nb=textureGrad(nG,vec3(u+ob,L),dx,dy); float w=smoothstep(.3,.7,f+(nb.a-na.a)*.3); gN=mix(na,nb,w); gC=w<.01?textureGrad(tG,vec3(u+oa,L),dx,dy).rgb:w>.99?textureGrad(tG,vec3(u+ob,L),dx,dy).rgb:mix(textureGrad(tG,vec3(u+oa,L),dx,dy).rgb,textureGrad(tG,vec3(u+ob,L),dx,dy).rgb,w);
+      #endif
+      }
       float over(float w,float h,float under){ return smoothstep(.34,.66,w+(h-under)*.42); }`,
     fragment: {
       '#include <color_fragment>': `vec3 P3=vec3(vWP.x+uOff.x,vWP.y,vWP.z+uOff.y); vec2 P=P3.xz; vec3 NW=normalize(vNW); vec3 aw=pow(abs(NW),vec3(5.)); aw/=aw.x+aw.y+aw.z; float dist=length(vWP-cameraPosition);
@@ -125,7 +131,7 @@ export function makeMaterials() {
       '#include <color_fragment>': `#include <color_fragment>\n diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.78,.82,.88),${snow.toFixed(1)}*clamp(smoothstep(.42,.95,vNo.y+(texture2D(uNoise,vWP.xz*.21+vWP.y*.13).g-.5)*1.5),0.,1.)*.92); diffuseColor.rgb*=1.-.3*uWet;`,
       '#include <lights_fragment_end>': `#include <lights_fragment_end>\n { vec3 vv=normalize(vWP-cameraPosition); reflectedLight.directDiffuse+=reflectedLight.directDiffuse*pow(max(dot(vv,uSunDir),0.),4.)*${thin.toFixed(2)}*3.; }` } });
   M.leaf = leaf; M.fade = fade;
-  M.pebble = wire(new THREE.MeshStandardMaterial({ color: 0x77716a, roughness: 0.92 }), { key: 'peb', vertex: { '#include <begin_vertex>': '#include <begin_vertex>\n' + fade(35, 70) } });
+  M.pebble = wire(new THREE.MeshStandardMaterial({ color: 0x77716a, roughness: 0.92 }), { dull: 1, key: 'peb', vertex: { '#include <begin_vertex>': '#include <begin_vertex>\n' + fade(35, 70) } });
   M.water = wire(new THREE.MeshStandardMaterial({ color: 0x0a2229, roughness: 0.06, metalness: 0 }), {
     key: 'water', plain: WATER_PLAIN, uniforms: M.mirror = { tRef: { value: null }, mRef: { value: new THREE.Matrix4() }, uRef: { value: 0 } }, fragmentPars: 'uniform sampler2D tRef; uniform mat4 mRef; uniform float uRef; vec3 wN;\n' + NOISE, fragment: {
       '#include <lights_fragment_end>': `#include <lights_fragment_end>\n if(uRef>0.){ vec3 V=normalize(cameraPosition-vWP); float dw=length(vWP-cameraPosition); vec4 q=mRef*vec4(vWP,1.); vec2 u=q.xy/q.w+wN.xz*vec2(.55,.9)/(1.+dw*.012); vec3 c=vec3(0.); float sp=.0025+.010*smoothstep(20.,500.,dw); for(int i=-2;i<=2;i++) c+=min(textureLod(tRef,clamp(u+vec2(0.,float(i)*sp),.002,.998),0.).rgb,vec3(20.)); float F=.02+.98*pow(1.-max(dot(wN,V),0.),5.); reflectedLight.indirectSpecular=mix(reflectedLight.indirectSpecular,c*.2*F,uRef); }`,
@@ -278,12 +284,12 @@ export class Scenery {
   }
   /** Drop this world's own meshes. Shared shapes and materials are kept for the next one. */
   dispose() { this.grove.dispose(); if (this.meadow) this.meadow.dispose(); this.scene.remove(this.root); const shared = new Set(Object.values(this.P).map(p => p.geo)); this.root.traverse(o => { if (o.isInstancedMesh) o.dispose(); else if (o.geometry && !shared.has(o.geometry)) o.geometry.dispose(); }); for (const l of Object.values(this.freeInst)) l.forEach(m => m.dispose()); }
-  /** Build every shader now, in the background, so that a new land or plant never makes the drive stutter. */
-  prepare(renderer, camera) {
-    if (this.P.ready) return; this.P.ready = true; const g = new THREE.Group(), seen = new Set(), put = (geo, mat) => { if (!geo || !mat || seen.has(mat)) return; seen.add(mat); const m = new THREE.InstancedMesh(geo, mat, 1); m.receiveShadow = true; g.add(m); }; for (const p of Object.values(this.P)) if (p && p.geo) put(p.geo, p.mat); for (const s of this.P.flora.kinds) for (const l of s.lods) for (const [geo, mat] of l) put(geo, mat);
-    for (const k of ['rail', 'concrete', 'lining', 'road', 'water']) { const m = new THREE.Mesh(this.water.geometry, this.M[k]); m.receiveShadow = true; g.add(m); } renderer.compile(g, camera, this.scene); g.traverse(m => m.isInstancedMesh && m.dispose());
+  /** One tiny copy of everything that can turn up, so that no shader has to be made in the middle of a drive. */
+  samples() {
+    const g = new THREE.Group(), seen = new Set(), put = (geo, mat, depth) => { if (!geo || !mat || seen.has(mat)) return; seen.add(mat); const m = new THREE.InstancedMesh(geo, mat, 1); m.setMatrixAt(0, new THREE.Matrix4().makeScale(1e-4, 1e-4, 1e-4)); m.receiveShadow = m.castShadow = true; m.frustumCulled = false; if (depth) m.customDepthMaterial = depth; g.add(m); };
+    for (const p of Object.values(this.P)) if (p && p.geo) put(p.geo, p.mat, p.depth); for (const s of this.P.flora.kinds) for (const l of s.lods) for (const [geo, mat] of l) put(geo, mat); for (const side of [THREE.FrontSide, THREE.BackSide, THREE.DoubleSide]) for (const many of [true, false]) { const mat = new THREE.MeshBasicMaterial({ side, fog: false }), m = many ? new THREE.InstancedMesh(this.water.geometry, mat, 1) : new THREE.Mesh(this.water.geometry, mat); if (many) m.setMatrixAt(0, new THREE.Matrix4()); m.castShadow = true; m.scale.setScalar(1e-4); m.frustumCulled = false; g.add(m); } return g;
   }
-  static forget() { const k = Scenery.kit; if (!k) return; for (const m of Object.values(k.M)) if (m && m.isMaterial) m.dispose(); const own = new Set(Object.values(TEX)); for (const p of Object.values(k.P)) if (p && p.mat) { if (p.mat.map && !own.has(p.mat.map) && !p.mat.map.isRenderTargetTexture) p.mat.map.dispose(); p.mat.dispose(); } for (const d of k.P.flora.drop) d.dispose(); Scenery.kit = null; }
+  static forget() { const k = Scenery.kit; if (!k) return () => {}; Scenery.kit = null; return () => { for (const m of Object.values(k.M)) if (m && m.isMaterial) m.dispose(); const own = new Set(Object.values(TEX)); for (const p of Object.values(k.P)) if (p && p.mat) { if (p.mat.map && !own.has(p.mat.map) && !p.mat.map.isRenderTargetTexture) p.mat.map.dispose(); p.mat.dispose(); } for (const d of k.P.flora.drop) d.dispose(); }; }
 
   /** Keep the right pieces loaded around x. budget is in milliseconds. */
   update(x, dir, budget) {
