@@ -100,6 +100,9 @@ export class CarModel {
     this.tube('black', 0.022, [ex + 0.44, ey - (p.box ? 0.37 : 0.305), ez], [dx + 0.05, dy - 0.2, ez]);
   }
   finish() {
+    // A soft dark patch under the car, used when real shadows are off.
+    { const c = document.createElement('canvas'); c.width = 64; c.height = 32; const x = c.getContext('2d'), d = x.createImageData(64, 32); for (let j = 0; j < 32; j++) for (let i = 0; i < 64; i++) { const u = Math.max(0, Math.abs(i - 31.5) / 32 - 0.68) / 0.32, v = Math.max(0, Math.abs(j - 15.5) / 16 - 0.5) / 0.5, k = Math.max(0, 1 - Math.hypot(u, v)); d.data[(j * 64 + i) * 4 + 3] = 255 * k * k * (3 - 2 * k); } x.putImageData(d, 0, 0);
+      const L = this.xF - this.xR + 0.7, g = new THREE.PlaneGeometry(L, this.s.half * 2 + 0.75).rotateX(-Math.PI / 2); this.blob = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), color: 0, transparent: true, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 })); this.blob.position.set((this.xF + this.xR) / 2, 0.02, 0); this.blob.visible = false; this.blob.renderOrder = 1; this.shell.add(this.blob); }
     this.meshes = {}; for (const [k, list] of Object.entries(this.parts)) { const m = new THREE.Mesh(merge(list), this.m[k]); m.castShadow = k !== 'glass' && k !== 'cabin'; m.receiveShadow = k !== 'glass'; if (k === 'glass') m.renderOrder = 8; this.shell.add(m); this.meshes[k] = m; } this.parts = {};
     for (const [k, geo] of Object.entries(this.data.geo)) if (!k.startsWith('w_')) { const m = new THREE.Mesh(geo, this.m[k]); m.castShadow = !/glass|cabin|drl|lens|amber|mesh/.test(k); m.receiveShadow = k !== 'glass'; if (k === 'glass') m.renderOrder = 8; this.shell.add(m); }
     for (const o of this.inside) o.traverse(m => { m.frustumCulled = false; });

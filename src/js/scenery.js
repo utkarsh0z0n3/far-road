@@ -1,6 +1,6 @@
 // Turns the world description into meshes. Pieces are built a few rows per frame and their memory is reused.
 import * as THREE from 'three';
-import { G, TEX, LAYER, wire } from './gfx.js';
+import { G, TEX, LAYER, wire } from './gfx.js'; import { GROUND } from './assets.js';
 import { COMMON, GRASS_TINT, Grove, KIND_ID, Meadow, makeFlora } from './flora.js';
 import { BIOMES, CHUNK, clamp, lerp, smooth } from './world.js';
 
@@ -11,10 +11,38 @@ export const own = m => { m.userData.own = true; return m; };
 const NOISE = 'uniform sampler2D uNoise; uniform float uTime,uWet,uRain,uSnow,uTun; uniform vec2 uOff;\n';
 const LAMP = `float lamps(float s){ float q=mod(s,12.)-6.; return exp(-q*q*.075); }\n`;
 
+// ---- plain versions, for Potato graphics: average colours with one picture for grain, no bumps, no gloss
+const GM = k => `vec3(${GROUND[k].mean})`;
+const LAND_PLAIN = { fragmentPars: 'varying vec2 vP; varying vec4 vB; varying vec3 vNW; uniform sampler2DArray tG;\n' + NOISE + GRASS_TINT, fragment: {
+  '#include <color_fragment>': `vec2 P=vWP.xz+uOff; vec3 NW=normalize(vNW); vec4 nz=texture2D(uNoise,P/412.),nf=texture2D(uNoise,P/37.);
+    float sandy=smoothstep(.3,.7,vB.x+(nf.g-.5)*.5),kr=smoothstep(.3,.7,vColor.r+(nf.g-.5)*.6+smoothstep(110.,380.,vWP.y)*(nz.b*1.3-.38)*(1.-vB.y)),kb=smoothstep(.2,.8,vColor.g+(nf.r-.5)*.6),kf=smoothstep(.1,.3,vColor.b+(nf.b-.5)*.22)*(1.-sandy);
+    float line=smoothstep(250.,420.,vWP.y+(nz.g-.5)*220.)*(1.-smoothstep(.0,.4,vB.x)),sn=clamp(max(line*smoothstep(.45,.75,NW.y+(nf.g-.5)*.3),smoothstep(.15,.6,vB.y+(nf.r-.5)*.3)*smoothstep(.52,.8,NW.y+(nf.r-.5)*.4)),0.,1.);
+    vec3 c=grassTint(${GM('grass')},nz,vB.z); c=mix(c,${GM('sand')}*(.8+.4*nz.g)*mix(vec3(1.),vec3(1.05,.72,.55),vB.w),sandy); c=mix(c,(vP.y>.5?${GM('litter')}:${GM('floor')})*(.78+.5*nz.b),kf); c=mix(c,${GM('dirt')}*(.74+.45*nz.r)*mix(vec3(1.),vec3(1.5,.92,.66),max(vB.w,sandy*.5)),kb);
+    vec3 r=${GM('rock')}*(.66+.68*nz.b)*(.7+.6*nf.r); if(vB.w>.004) r*=mix(vec3(1.),mix(vec3(1.3,.6,.37),vec3(1.95,1.2,.82),smoothstep(.35,.65,texture2D(uNoise,vec2(.17,(vWP.y+nf.r*5.)/46.)).r)),vB.w); c=mix(c,r,kr); c=mix(c,vec3(.2,.2,.195)*(.7+.5*nz.g),smoothstep(.35,.6,vP.x)); 
+    float pick=sn>.5?${LAYER.snow}.:kr>.5?${LAYER.rock}.:kb>.5?${LAYER.dirt}.:kf>.5?${LAYER.floor}.:sandy>.5?${LAYER.sand}.:${LAYER.grass}.; c=mix(c,${GM('snow')},sn); vec3 g=texture(tG,vec3(P*.31,pick)).rgb; vec3 mean=sn>.5?${GM('snow')}:kr>.5?${GM('rock')}:kb>.5?${GM('dirt')}:kf>.5?${GM('floor')}:sandy>.5?${GM('sand')}:${GM('grass')}; c*=mix(1.,clamp(g.g/mean.g,.3,2.2),.75);
+    c*=1.-.3*min(vColor.b*1.6,1.); c*=1.-.4*max(uWet*.8,smoothstep(1.6,.1,vWP.y))*(1.-sn); diffuseColor.rgb=c;`, '#include <normal_fragment_begin>': 'vec3 normal=normalize((viewMatrix*vec4(NW,0.)).xyz),nonPerturbedNormal=normal;' } };
+const ROAD_PLAIN = { fragmentPars: 'varying vec2 vR; varying vec3 vT; varying vec4 vB; uniform float uNight; uniform sampler2DArray tG;\n' + NOISE + LAMP + 'float band(float d,float c,float w){ float a=fwidth(d)*.75+.004; return smoothstep(w+a,w-a,abs(d-c)); }', fragment: {
+  '#include <color_fragment>': `float d=vR.x,s=vR.y,ad=abs(d),urb=step(500.,vB.w),w1=vB.w-1000.*urb,lit=step(50.,w1),ex=w1-100.*lit,ae=ad-ex; vec2 q=vec2(d,s); float dist=length(vWP-cameraPosition); vec4 n1x=texture2D(uNoise,q/96.*vec2(3.,1.)); vec3 a=texture(tG,vec3(q/1.5,7.)).rgb*(.72+.5*n1x.r);
+    float dash=step(fract(s/12.),.36),mid=mix(band(d,0.,.07)*dash,max(band(d,.11,.05),band(d,-.11,.05)),step(.5,vColor.r)); if(ex>2.) mid=band(ad,4.38,.06)*dash+band(ad,.72,.06); a=mix(a,vec3(.58,.58,.55),clamp(mid+band(ae,3.72,.075),0.,1.)*.85);
+    float verge=smoothstep(3.95,4.4,ae+(n1x.g-.5)*.7)*(1.-urb); vec3 gr=${GM('dirt')}*(.75+.5*n1x.g)*mix(vec3(1.),vec3(1.7,.95,.62),max(vB.z,vB.x*.5)); a=mix(a,gr,verge*(1.-vT0())); a=mix(a,gr*1.15,vB.x*smoothstep(2.6,4.,ae)*.75); float ice=vB.y*smoothstep(.3,.74,n1x.r+smoothstep(2.9,4.1,ae)*.5)*(1.-inTun); a=mix(a,vec3(.72,.76,.82),ice*.88);
+    float w=uWet*(1.-inTun),puddle=0.; a*=1.-w*.5; diffuseColor.rgb=a;`,
+  '#include <lights_fragment_end>': `#include <lights_fragment_end>
+    { vec3 vd=normalize(vWP-cameraPosition); reflectedLight.indirectDiffuse*=1.-.96*inTun; reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(1.,.8,.52)*inTun*(.12+.5*lamps(s))*.9; float q32=(mod(s,32.)-16.)/6.5; reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(1.,.78,.5)*lit*uNight*(1.-inTun)*(exp(-q32*q32)*.26+.03)*(1.15-.05*ad);
+      if(w>.02) reflectedLight.indirectSpecular+=skyAt(normalize(vec3(vd.x,abs(vd.y)+.04,vd.z)))*w*(1.-verge)*(.04+.6*pow(1.-min(abs(vd.y),1.),6.))*.7; }` } };
+const WATER_PLAIN = { fragmentPars: 'vec3 wN;\n' + NOISE, fragment: {
+  '#include <normal_fragment_maps>': '{ vec2 p=vWP.xz+uOff; vec2 n=(texture2D(uNoise,p/21.+uTime*vec2(.021,.013)).rg-.5)+(texture2D(uNoise,p/140.-uTime*vec2(.009,.012)).gr-.5)*1.5; wN=normalize(vec3(n.x*.13,1.,n.y*.13)); }',
+  '#include <lights_fragment_end>': '#include <lights_fragment_end>\n { vec3 vd=normalize(vWP-cameraPosition),r=reflect(vd,wN); r.y=abs(r.y); float F=.03+.97*pow(1.-max(dot(-vd,wN),0.),5.); reflectedLight.indirectSpecular+=skyAt(r)*F+uSunCol*pow(max(dot(r,uSunDir),0.),260.)*2.; }' } };
+const FACE_PLAIN = { fragmentPars: 'varying vec3 vM,vFn,vLd; flat varying float vId; uniform float uNight; float hb(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }\n' + NOISE, fragment: {
+  '#include <color_fragment>': `float up=step(.5,abs(vFn.y)); vec2 fu=vec2(abs(vFn.x)>.5?vM.z:vM.x,vM.y); float st=floor(vId*4.),fl=st<1.?3.9:3.3,bay=st<1.?1.55:st<2.?3.1:st<3.?2.3:4.2; vec2 g=vec2(fu.x/bay+.5,fu.y/fl),c=floor(g),f=fract(g),aa=fwidth(g)*.8+.002; float far=smoothstep(.35,1.1,max(aa.x,aa.y)); vec2 mg=st<1.?vec2(.035,.06):st<2.?vec2(.17,.2):st<3.?vec2(.2,.16):vec2(.03,.27),w2=smoothstep(mg-aa,mg+aa,f)*smoothstep(mg-aa,mg+aa,1.-f); float shop=step(fu.y-3.,4.4)*(1.-up); vec2 sg=vec2(fu.x/6.2+.5,(fu.y-3.)/4.4),sf=fract(sg); float sid=hb(floor(sg)+vId*71.);
+    float win=mix(w2.x*w2.y,(1.-2.*mg.x)*(1.-2.*mg.y),far); if(shop>.5) win=mix(step(.03,sf.x)*step(sf.x,.97)*step(.11,sg.y)*step(sg.y,.73),.6,far); win*=1.-up; float sign=shop*step(.76,sg.y)*step(sg.y,.94);
+    vec3 wall=st<1.?vec3(.16,.18,.2):st<2.?mix(vec3(.42,.4,.36),vec3(.3,.3,.31),fract(vId*37.)):st<3.?mix(vec3(.3,.15,.1),vec3(.45,.36,.27),fract(vId*53.)):vec3(.5,.5,.49); wall*=.72+.5*texture2D(uNoise,fu/vec2(23.,41.)+vId*7.).r; wall=mix(wall,sid<.17?vec3(.03,.05,.09):sid<.34?vec3(.2,.03,.025):sid<.5?vec3(.02,.075,.05):sid<.64?vec3(.3,.27,.2):vec3(.26,.13,.03),sign);
+    float on=step(hb(c+vId*313.),.34); if(shop>.5) on=step(.18,sid); diffuseColor.rgb=mix(mix(wall,vec3(.045,.055,.065),win),vec3(.13),up); vec3 night=vec3(1.,.78,.48)*on*win*(.35+.5*hb(c+5.))*mix(1.,.6,far)*(1.+shop*1.6)+wall*sign*on*5.;`,
+  '#include <emissivemap_fragment>': 'totalEmissiveRadiance+=night*uNight*.085;',
+  '#include <lights_fragment_end>': '#include <lights_fragment_end>\n if(win>.01){ vec3 rw=inverseTransformDirection(reflect(-geometryViewDir,normal),viewMatrix); reflectedLight.indirectSpecular+=skyAt(normalize(vec3(rw.x,max(rw.y,.05),rw.z)))*win*(.07+.5*pow(1.-max(dot(normal,geometryViewDir),0.),5.)); }' } };
 export function makeMaterials() {
   const M = {};
   const L = LAYER; M.land = wire(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), {
-    key: 'land', uniforms: { tG: { value: TEX.ground }, nG: { value: TEX.groundN } },
+    key: 'land', plain: LAND_PLAIN, uniforms: { tG: { value: TEX.ground }, nG: { value: TEX.groundN } },
     vertexPars: 'attribute vec4 bio; attribute vec2 paved; varying vec2 vP; varying vec4 vB; varying vec3 vNW;', vertex: { '#include <begin_vertex>': '#include <begin_vertex>\n vNW=normal; vB=bio; vP=paved;' },
     fragmentPars: 'varying vec2 vP; varying vec4 vB; varying vec3 vNW; uniform sampler2DArray tG,nG; uniform float uWoods,uBlades,uRelief; uniform vec2 uBig;\n' + NOISE + GRASS_TINT + `
       vec3 gC; vec4 gN;      // the last layer that was read: colour, and slope xy, roughness, height
@@ -46,7 +74,7 @@ export function makeMaterials() {
     } });
 
   M.road = wire(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), {
-    key: 'road', uniforms: { tG: { value: TEX.ground }, nG: { value: TEX.groundN } },
+    key: 'road', plain: ROAD_PLAIN, uniforms: { tG: { value: TEX.ground }, nG: { value: TEX.groundN } },
     vertexPars: 'attribute vec2 uv2x; attribute vec4 bio; varying vec4 vB; varying vec2 vR; varying vec3 vT;', vertex: { '#include <begin_vertex>': '#include <begin_vertex>\n vR=uv2x; vB=bio; vT=normalize((viewMatrix*modelMatrix*vec4(-normal.y,0.,0.,0.)).xyz);' },
     fragmentPars: 'varying vec2 vR; varying vec3 vT; varying vec4 vB; uniform float uNight,uRelief; uniform sampler2DArray tG,nG;\n' + NOISE + LAMP + `
       float band(float d,float c,float w){ float a=fwidth(d)*.75+.004; return smoothstep(w+a,w-a,abs(d-c)); }
@@ -99,7 +127,7 @@ export function makeMaterials() {
   M.leaf = leaf; M.fade = fade;
   M.pebble = wire(new THREE.MeshStandardMaterial({ color: 0x77716a, roughness: 0.92 }), { key: 'peb', vertex: { '#include <begin_vertex>': '#include <begin_vertex>\n' + fade(35, 70) } });
   M.water = wire(new THREE.MeshStandardMaterial({ color: 0x0a2229, roughness: 0.06, metalness: 0 }), {
-    key: 'water', uniforms: M.mirror = { tRef: { value: null }, mRef: { value: new THREE.Matrix4() }, uRef: { value: 0 } }, fragmentPars: 'uniform sampler2D tRef; uniform mat4 mRef; uniform float uRef; vec3 wN;\n' + NOISE, fragment: {
+    key: 'water', plain: WATER_PLAIN, uniforms: M.mirror = { tRef: { value: null }, mRef: { value: new THREE.Matrix4() }, uRef: { value: 0 } }, fragmentPars: 'uniform sampler2D tRef; uniform mat4 mRef; uniform float uRef; vec3 wN;\n' + NOISE, fragment: {
       '#include <lights_fragment_end>': `#include <lights_fragment_end>\n if(uRef>0.){ vec3 V=normalize(cameraPosition-vWP); float dw=length(vWP-cameraPosition); vec4 q=mRef*vec4(vWP,1.); vec2 u=q.xy/q.w+wN.xz*vec2(.55,.9)/(1.+dw*.012); vec3 c=vec3(0.); float sp=.0025+.010*smoothstep(20.,500.,dw); for(int i=-2;i<=2;i++) c+=min(textureLod(tRef,clamp(u+vec2(0.,float(i)*sp),.002,.998),0.).rgb,vec3(20.)); float F=.02+.98*pow(1.-max(dot(wN,V),0.),5.); reflectedLight.indirectSpecular=mix(reflectedLight.indirectSpecular,c*.2*F,uRef); }`,
       '#include <normal_fragment_maps>': `{ vec2 p=vWP.xz+uOff; float dw=length(vWP-cameraPosition); vec2 n=vec2(0.); n+=texture2D(uNoise,p/16.+uTime*vec2(.021,.013)).rg-.5; n+=(texture2D(uNoise,p/64.-uTime*vec2(.009,.012)).gr-.5)*1.4; n+=(texture2D(uNoise,p/256.+uTime*.004).rb-.5)*1.2; n+=(texture2D(uNoise,p/4.+uTime*vec2(-.05,.04)).rg-.5)*.5*(1.-smoothstep(20.,120.,dw)); n*=.11+.09*uRain; wN=normalize(vec3(n.x,1.,n.y)); normal=normalize((viewMatrix*vec4(wN,0.)).xyz); }`,
       '#include <roughnessmap_fragment>': 'float roughnessFactor=.05+.12*smoothstep(100.,2500.,length(vWP-cameraPosition));' } });
@@ -164,7 +192,7 @@ const litHere = b => b.urban > 0.4 || b.wide > 0.6 || b.house > 0.6;
 function addBuildings(add, M, R) {
   // One box, stretched to any size. The shader draws floors and windows in real metres and lights some of them at night.
   const box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-  const face = wire(new THREE.MeshStandardMaterial({ roughness: 0.5 }), { key: 'facade', uniforms: { tC: { value: TEX.concrete } }, vertexPars: 'varying vec3 vM,vFn,vLd; flat varying float vId;', vertex: { '#include <begin_vertex>': '#include <begin_vertex>\n { vec3 wd=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz-cameraPosition; vLd=vec3(dot(wd,normalize(instanceMatrix[0].xyz)),wd.y,dot(wd,normalize(instanceMatrix[2].xyz))); vec3 sc=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz)); vM=position*sc; vFn=normal; vId=fract(sin(dot(sc,vec3(12.98,78.23,37.71)))*4375.85); }' },
+  const face = wire(new THREE.MeshStandardMaterial({ roughness: 0.5 }), { key: 'facade', plain: FACE_PLAIN, uniforms: { tC: { value: TEX.concrete } }, vertexPars: 'varying vec3 vM,vFn,vLd; flat varying float vId;', vertex: { '#include <begin_vertex>': '#include <begin_vertex>\n { vec3 wd=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz-cameraPosition; vLd=vec3(dot(wd,normalize(instanceMatrix[0].xyz)),wd.y,dot(wd,normalize(instanceMatrix[2].xyz))); vec3 sc=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz)); vM=position*sc; vFn=normal; vId=fract(sin(dot(sc,vec3(12.98,78.23,37.71)))*4375.85); }' },
     fragmentPars: 'varying vec3 vM,vFn,vLd; flat varying float vId; uniform float uNight,uCubeOn; uniform samplerCube uCube; uniform sampler2D tC; float hb(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }\n' + NOISE,
     fragment: { '#include <color_fragment>': `float up=step(.5,abs(vFn.y)); bool sx=abs(vFn.x)>.5; vec2 fu=vec2(sx?vM.z:vM.x,vM.y); float st=floor(vId*4.); float fl=st<1.?3.9:3.3, bay=st<1.?1.55:st<2.?3.1:st<3.?2.3:4.2; vec2 g=vec2(fu.x/bay+.5,fu.y/fl),c=floor(g),f=fract(g); vec2 aa=fwidth(g)*.8+.002; float far=smoothstep(.35,1.1,max(aa.x,aa.y)); float edge=fl*1.25;
         vec2 mg=st<1.?vec2(.035,.06):st<2.?vec2(.17,.2):st<3.?vec2(.2,.16):vec2(.03,.27); vec2 w2=smoothstep(mg-aa,mg+aa,f)*smoothstep(mg-aa,mg+aa,1.-f); float win=mix(w2.x*w2.y,(1.-2.*mg.x)*(1.-2.*mg.y),far)*(1.-up); float shop=step(fu.y-3.,4.4)*(1.-up);
