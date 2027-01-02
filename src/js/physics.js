@@ -53,8 +53,9 @@ export class Car {
     this.arb = this.kF * 0.55;
   }
 
-  placeOnRoad(x, lane = 1.9) {
-    const r = this.world.road(x); lane += Math.sign(lane) * (r.e || 0);
+  /** lane: metres from the middle of an ordinary road; on a wide one the lane moves out with it, unless exact. */
+  placeOnRoad(x, lane = 1.9, exact = false) {
+    const r = this.world.road(x); if (!exact) lane += Math.sign(lane) * (r.e || 0);
     this.x = x - Math.sin(r.th) * lane; this.z = r.z + Math.cos(r.th) * lane;
     const g = this.world.ground(this.x, this.z);
     Object.assign(this, { yaw: r.th, h: g.h + this.s.cg, vx: 0, vy: 0, vh: 0, w: 0, pitch: 0, roll: 0, wp: 0, wr: 0,
